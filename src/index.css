@@ -1915,3 +1915,8 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .settings-content-scroll:hover::-webkit-scrollbar-thumb { background-color: rgba(255,255,255,0.10); }
 .settings-content-scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .settings-content-scroll::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
+
+/* Lirik teks biasa (tanpa timestamp): semua baris terbaca sama, tanpa sorotan dan tanpa klik. */
+.lyr-lines.is-plain { padding-top: 16px; }
+.lyr-lines.is-plain .lyr-line { color: var(--text-secondary); cursor: default; }
+.npfs-lyrics.is-plain .npfs-line { color: rgba(255,255,255,0.72); cursor: default; }

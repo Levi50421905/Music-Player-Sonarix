@@ -128,7 +128,17 @@ function stripA2Tags(text: string): string {
  *
  * CARA KERJA: Binary-search-like — ambil baris terakhir yang timenya <= currentTime
  */
+/** Waktu untuk baris lirik tanpa timestamp (teks biasa): tidak pernah disorot. */
+export const UNSYNCED_TIME = -1;
+
+/** True kalau semua baris punya timestamp asli (bisa disorot dan diklik untuk lompat). */
+export function isSyncedLines(lines: LyricLine[]): boolean {
+  return lines.length > 0 && lines.every((l) => l.time >= 0);
+}
+
 export function getActiveLine(lines: LyricLine[], currentTime: number): number {
+  // Lirik teks biasa tidak punya waktu, jadi tidak ada baris yang "sedang dinyanyikan".
+  if (!isSyncedLines(lines)) return -1;
   let active = -1;
   for (let i = 0; i < lines.length; i++) {
     if (lines[i].time <= currentTime) active = i;

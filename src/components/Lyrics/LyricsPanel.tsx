@@ -9,7 +9,7 @@
 import { useEffect, useState, useRef } from "react";
 import { scrollIntoContainer } from "../../lib/scrollIntoContainer";
 import { audioEngine } from "../../lib/audioEngine";
-import { parseLrc, getActiveLine, type ParsedLrc } from "../../lib/lrcParser";
+import { parseLrc, getActiveLine, isSyncedLines, UNSYNCED_TIME, type ParsedLrc } from "../../lib/lrcParser";
 import { setLyricCache, clearLyricCache } from "../../lib/lyricCache";
 import { cacheLyricsOffline, readLocalLyrics } from "../../lib/lyricLoader";
 import { useSettingsStore } from "../../store";
@@ -120,8 +120,8 @@ async function fetchFromLrcLib(title: string, artist: string): Promise<ParsedLrc
       const lines = data.plainLyrics
         .split("\n")
         .slice(0, 2000)
-        .map((text: string, i: number) => ({
-          time: i * 5,
+        .map((text: string) => ({
+          time: UNSYNCED_TIME,
           text: sanitizeLine(text),
         }))
         .filter((l: { time: number; text: string }) => l.text.length > 0);
@@ -166,8 +166,8 @@ async function fetchFromLyricsOvh(title: string, artist: string): Promise<Parsed
     const lines = data.lyrics
       .split("\n")
       .slice(0, 2000)
-      .map((text: string, i: number) => ({
-        time: i * 5,
+      .map((text: string) => ({
+        time: UNSYNCED_TIME,
         text: sanitizeLine(text),
       }))
       .filter((l: { time: number; text: string }) => l.text.length > 0);
@@ -311,7 +311,7 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
     </div>
   );
 
-  const isSynced = lyrics.lines.some(l => l.time > 0 && l.time !== Math.floor(l.time / 5) * 5);
+  const isSynced = isSyncedLines(lyrics.lines);
 
   return (
     <div className="lyr-scroll">
@@ -327,7 +327,7 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
       )}
 
       {/* Baris lirik — klik untuk lompat ke bagian itu */}
-      <div className="lyr-lines">
+      <div className={`lyr-lines${isSynced ? "" : " is-plain"}`}>
         {lyrics.lines.map((line, i) => {
           const cls = i === activeLine ? "is-active" : i < activeLine ? "is-past" : "";
           return (

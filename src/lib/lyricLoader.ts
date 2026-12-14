@@ -4,7 +4,7 @@
 
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { invoke } from "@tauri-apps/api/core";
-import { parseLrc, getLrcPath, type LyricLine, type ParsedLrc } from "./lrcParser";
+import { parseLrc, getLrcPath, isSyncedLines, UNSYNCED_TIME, type LyricLine, type ParsedLrc } from "./lrcParser";
 import { setLyricCache } from "./lyricCache";
 
 const LS_LYRICS_CACHE = "sonarix-lyrics-offline-cache";
@@ -38,7 +38,7 @@ function saveOfflineCache(path: string, lines: LyricLine[]): void {
 
 /**
  * Ubah teks lirik (LRC bertimestamp atau teks biasa) jadi ParsedLrc.
- * Teks tanpa timestamp diberi jarak 5 detik per baris, sama seperti lirik online biasa.
+ * Teks tanpa timestamp ditandai UNSYNCED_TIME: tampil sebagai teks, tanpa sorotan baris.
  */
 export function parseLyricsText(content: string): ParsedLrc | null {
   if (!content?.trim()) return null;
@@ -49,7 +49,7 @@ export function parseLyricsText(content: string): ParsedLrc | null {
     .map((t) => t.trim())
     .filter(Boolean)
     .slice(0, 2000)
-    .map((text, i) => ({ time: i * 5, text }));
+    .map((text) => ({ time: UNSYNCED_TIME, text }));
   return lines.length ? { metadata: {}, lines } : null;
 }
 
@@ -73,9 +73,23 @@ export async function readSidecarLyrics(songPath: string): Promise<ParsedLrc | n
   }
 }
 
-/** Lirik dari file lagu sendiri: tag bawaan dulu, lalu .lrc di sebelahnya. */
+/**
+ * Lirik dari file lagu sendiri. Yang sinkron didahulukan:
+ * tag bawaan bertimestamp → .lrc di sebelahnya → tag bawaan teks biasa.
+ */
 export async function readLocalLyrics(songPath: string): Promise<ParsedLrc | null> {
-  return (await readEmbeddedLyrics(songPath)) ?? (await readSidecarLyrics(songPath));
+  const embedded = await readEmbeddedLyrics(songPath);
+  if (embedded && isSyncedLines(embedded.lines)) return embedded;
+  return (await readSidecarLyrics(songPath)) ?? embedded;
+}
+
+/**
+ * Cache lama menyimpan lirik teks biasa dengan waktu palsu 0, 5, 10, … detik.
+ * Pola itu dikenali dan diubah jadi teks biasa supaya tidak disorot seolah sinkron.
+ */
+function normalizeCachedLines(lines: LyricLine[]): LyricLine[] {
+  const fake = lines.length > 2 && lines.every((l, i) => l.time === i * 5);
+  return fake ? lines.map((l) => ({ ...l, time: UNSYNCED_TIME })) : lines;
 }
 
 /**
@@ -97,7 +111,7 @@ export async function ensureLyricsLoaded(
   if (offlineCacheEnabled) {
     const cached = loadOfflineCache()[songPath];
     if (cached?.lines?.length) {
-      setLyricCache(songPath, cached.lines);
+      setLyricCache(songPath, normalizeCachedLines(cached.lines));
       return true;
     }
   }

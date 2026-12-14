@@ -26,8 +26,8 @@
 
 | Installer | Tipe | Rekomendasi |
 |-----------|------|-------------|
-| [Sonarix_2.0.1_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.1/Sonarix_2.0.1_x64-setup.exe) | Installer NSIS | ✅ Untuk kebanyakan pengguna |
-| [Sonarix_2.0.1_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.1/Sonarix_2.0.1_x64_en-US.msi) | Paket MSI | Untuk deployment enterprise / IT |
+| [Sonarix_2.0.2_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.2/Sonarix_2.0.2_x64-setup.exe) | Installer NSIS | ✅ Untuk kebanyakan pengguna |
+| [Sonarix_2.0.2_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.2/Sonarix_2.0.2_x64_en-US.msi) | Paket MSI | Untuk deployment enterprise / IT |
 
 > **Khusus Windows** — dukungan macOS dan Linux direncanakan di rilis mendatang.
 
@@ -65,12 +65,12 @@
 ## 📦 Instalasi
 
 ### Opsi 1 — Installer NSIS (Rekomendasi)
-1. Download `Sonarix_2.0.1_x64-setup.exe`
+1. Download `Sonarix_2.0.2_x64-setup.exe`
 2. Jalankan installer dan ikuti wizard setup
 3. Buka **Sonarix** dari Start Menu atau shortcut Desktop
 
 ### Opsi 2 — Paket MSI
-1. Download `Sonarix_2.0.1_x64_en-US.msi`
+1. Download `Sonarix_2.0.2_x64_en-US.msi`
 2. Jalankan file `.msi`
 3. Ikuti prompt Windows Installer
 
@@ -110,7 +110,12 @@ Tanpa telemetri. Tanpa akun. Tanpa langganan.
 
 ## 📋 Changelog
 
-### v2.0.1 — Rilis Terbaru
+### v2.0.2 — Rilis Terbaru
+
+- **Lirik tidak lagi jalan duluan** — kalau tag file lagu cuma berisi teks tanpa timestamp, `.lrc` sinkron di sebelahnya yang dipakai
+- **Lirik teks biasa** ditampilkan utuh tanpa sorotan baris
+
+### v2.0.1
 
 - **Lirik bawaan file** — lirik di tag file lagu (FLAC/Ogg `LYRICS`, MP3 `USLT`, M4A `©lyr`) sekarang tampil, sinkron maupun teks biasa
 - **Urutan sumber lirik** — tag file lagu → `.lrc` di sebelahnya → cache lirik online → cari online

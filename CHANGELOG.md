@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.0.2 — 2026-12-14
+
+### Lirik
+- **Lirik tidak lagi jalan duluan** — Kalau tag file lagu cuma berisi teks lirik tanpa timestamp, file `.lrc` sinkron di sebelahnya sekarang yang dipakai. Di v2.0.1 teks tanpa timestamp itu yang terpakai dan barisnya disorot tiap 5 detik, jadi lirik jalan lebih cepat dari lagunya
+- **Urutan sumber lirik** — Tag file bertimestamp → `.lrc` → tag file teks biasa → cache lirik online → cari online
+- **Lirik teks biasa** — Lirik tanpa timestamp (dari tag file, LRCLib, atau Lyrics.ovh) ditampilkan sebagai teks utuh tanpa sorotan baris dan tanpa lompat saat diklik, di panel Lirik dan layar penuh
+- Cache lirik online lama yang menyimpan waktu tebakan 0, 5, 10… detik dikenali sebagai teks biasa
+
+---
+
 ## v2.0.1 — 2026-12-14
 
 ### Lirik

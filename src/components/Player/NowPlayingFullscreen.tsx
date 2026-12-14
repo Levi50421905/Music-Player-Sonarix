@@ -21,7 +21,7 @@ import { getDb, getSongCoverArt } from "../../lib/db";
 import { extractDominantColor, toObiColor } from "../../lib/dynamicTheme";
 import { getLyricLines } from "../../lib/lyricCache";
 import { ensureLyricsLoaded } from "../../lib/lyricLoader";
-import { getActiveLine, type LyricLine } from "../../lib/lrcParser";
+import { getActiveLine, isSyncedLines, type LyricLine } from "../../lib/lrcParser";
 import { audioEngine } from "../../lib/audioEngine";
 import { useLang } from "../../lib/i18n";
 import { effectiveBitrateKbps } from "../../lib/audioQuality";
@@ -85,6 +85,7 @@ function FullscreenLyrics({ songPath, currentTime, offsetMs }: {
     return () => { cancelled = true; clearInterval(poll); };
   }, [songPath, lyricsOfflineCache]);
 
+  const synced = isSyncedLines(lines);
   const activeIdx = getActiveLine(lines, currentTime + offsetMs / 1000);
 
   // Saat pertama tampil langsung lompat ke baris aktif; setelahnya bergulir halus.
@@ -100,14 +101,14 @@ function FullscreenLyrics({ songPath, currentTime, offsetMs }: {
   }
 
   return (
-    <div className="npfs-lyrics">
+    <div className={`npfs-lyrics${synced ? "" : " is-plain"}`}>
       {lines.map((line, i) => (
         <div
           key={`${line.time}-${i}`}
           ref={i === activeIdx ? activeRef : undefined}
           className={`npfs-line ${i === activeIdx ? "is-active" : activeIdx >= 0 && i < activeIdx ? "is-past" : ""}`}
-          onClick={() => audioEngine.seek(line.time)}
-          title={fmt(line.time)}
+          onClick={synced ? () => audioEngine.seek(line.time) : undefined}
+          title={synced ? fmt(line.time) : undefined}
         >
           {line.text || "♪"}
         </div>
