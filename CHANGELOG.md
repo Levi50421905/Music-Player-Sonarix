@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.0.1 — 2026-12-14
+
+### Lirik
+- **Lirik bawaan file dibaca** — Lirik yang tertanam di tag file lagu (FLAC/Ogg `LYRICS`/`UNSYNCEDLYRICS`, MP3 `USLT`, M4A `©lyr`) sekarang tampil, baik yang bertimestamp (LRC) maupun teks biasa
+- **Urutan sumber lirik** — Tag di file lagu → file `.lrc` di folder yang sama → cache lirik online → cari online. Sebelumnya lirik online yang pernah tersimpan bisa menutupi lirik bawaan file
+- Berlaku di panel Lirik, layar penuh, dan mini player
+
+---
+
 ## v2.0.0 — 2026-12-14
 
 Rilis besar: tampilan dirombak total ke gaya "Obi", antrian ditulis ulang, dan hampir semua halaman dirapikan.

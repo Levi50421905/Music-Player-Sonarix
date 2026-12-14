@@ -163,6 +163,7 @@ pub fn run() {
             list_watch_folders, // [NEW]
             unblock_file,       // Windows Zone.Identifier
             write_audio_metadata,
+            read_embedded_lyrics,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -648,6 +649,64 @@ struct MetadataInput {
     album: String,
     genre: String,
     year: Option<u32>,
+}
+
+/// Lirik yang ditanam di tag file (FLAC/Ogg `LYRICS`/`UNSYNCEDLYRICS`, MP3 `USLT`,
+/// M4A `©lyr`). Isinya bisa LRC bertimestamp atau teks biasa; frontend yang memilah.
+/// Dijalankan di thread blocking supaya baca tag file besar tidak menahan UI.
+#[tauri::command]
+async fn read_embedded_lyrics(path: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || embedded_lyrics_from_file(&path))
+        .await
+        .ok()
+        .flatten()
+}
+
+fn embedded_lyrics_from_file(path: &str) -> Option<String> {
+    {
+        use lofty::config::ParseOptions;
+        use lofty::file::TaggedFileExt;
+        use lofty::probe::Probe;
+        use lofty::tag::ItemKey;
+
+        let tagged = Probe::open(path)
+            .ok()?
+            .options(ParseOptions::new().read_cover_art(false))
+            .read()
+            .ok()?;
+        for tag in tagged.tags() {
+            if let Some(text) = tag.get_string(&ItemKey::Lyrics) {
+                if !text.trim().is_empty() {
+                    return Some(text.to_string());
+                }
+            }
+            // Vorbis comment UNSYNCEDLYRICS tidak dipetakan lofty ke ItemKey::Lyrics.
+            for item in tag.items() {
+                if let ItemKey::Unknown(key) = item.key() {
+                    if key.eq_ignore_ascii_case("UNSYNCEDLYRICS") || key.eq_ignore_ascii_case("LYRICS") {
+                        if let Some(text) = item.value().text() {
+                            if !text.trim().is_empty() {
+                                return Some(text.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod embedded_lyrics_tests {
+    /// Uji manual: SONARIX_LYRICS_TEST=<path lagu> cargo test embedded_lyrics -- --nocapture
+    #[test]
+    fn embedded_lyrics_reads_file_from_env() {
+        let Ok(path) = std::env::var("SONARIX_LYRICS_TEST") else { return };
+        let text = super::embedded_lyrics_from_file(&path).expect("lirik tertanam tidak terbaca");
+        println!("{}", text.lines().take(3).collect::<Vec<_>>().join("\n"));
+        assert!(!text.trim().is_empty());
+    }
 }
 
 #[tauri::command]

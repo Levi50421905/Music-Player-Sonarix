@@ -9,10 +9,9 @@
 import { useEffect, useState, useRef } from "react";
 import { scrollIntoContainer } from "../../lib/scrollIntoContainer";
 import { audioEngine } from "../../lib/audioEngine";
-import { readTextFile } from "@tauri-apps/plugin-fs";
-import { parseLrc, getActiveLine, getLrcPath, type ParsedLrc } from "../../lib/lrcParser";
+import { parseLrc, getActiveLine, type ParsedLrc } from "../../lib/lrcParser";
 import { setLyricCache, clearLyricCache } from "../../lib/lyricCache";
-import { cacheLyricsOffline } from "../../lib/lyricLoader";
+import { cacheLyricsOffline, readLocalLyrics } from "../../lib/lyricLoader";
 import { useSettingsStore } from "../../store";
 
 interface Props {
@@ -200,23 +199,16 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
     setSource("local");
     setLoading(true);
 
-    const lrcPath    = getLrcPath(songPath);
     const cacheKey   = `${songTitle ?? ""}|${songArtist ?? ""}`;
 
     (async () => {
-      try {
-        const content = await readTextFile(lrcPath);
-        const parsed  = parseLrc(content);
-        if (parsed.lines.length > 0) {
-          const sanitized = sanitizeParsedLrc(parsed);
-          setLyrics(sanitized);
-          setSource("local");
-          if (lyricsOfflineCache) cacheLyricsOffline(songPath, sanitized.lines);
-          setLoading(false);
-          return;
-        }
-      } catch {
-        // File tidak ada → lanjut ke online fetch
+      // Lirik dari file lagu sendiri dulu (tag bawaan, lalu .lrc); online hanya kalau tidak ada.
+      const local = await readLocalLyrics(songPath);
+      if (local) {
+        setLyrics(sanitizeParsedLrc(local));
+        setSource("local");
+        setLoading(false);
+        return;
       }
 
       if (!autoFetchLyrics || !songTitle || !songArtist) {

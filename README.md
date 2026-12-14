@@ -26,8 +26,8 @@
 
 | Installer | Type | Recommended |
 |-----------|------|-------------|
-| [Sonarix_2.0.0_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.0/Sonarix_2.0.0_x64-setup.exe) | NSIS Installer | ✅ Most users |
-| [Sonarix_2.0.0_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.0/Sonarix_2.0.0_x64_en-US.msi) | MSI Package | For enterprise / IT deployment |
+| [Sonarix_2.0.1_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.1/Sonarix_2.0.1_x64-setup.exe) | NSIS Installer | ✅ Most users |
+| [Sonarix_2.0.1_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.1/Sonarix_2.0.1_x64_en-US.msi) | MSI Package | For enterprise / IT deployment |
 
 > **Windows only** — macOS and Linux builds are planned for a future release.
 
@@ -65,12 +65,12 @@
 ## 📦 Installation
 
 ### Option 1 — NSIS Installer (Recommended)
-1. Download `Sonarix_2.0.0_x64-setup.exe`
+1. Download `Sonarix_2.0.1_x64-setup.exe`
 2. Run the installer and follow the setup wizard
 3. Launch **Sonarix** from the Start Menu or Desktop shortcut
 
 ### Option 2 — MSI Package
-1. Download `Sonarix_2.0.0_x64_en-US.msi`
+1. Download `Sonarix_2.0.1_x64_en-US.msi`
 2. Run the `.msi` file
 3. Follow the Windows Installer prompts
 
@@ -110,7 +110,12 @@ No telemetry. No accounts. No subscriptions.
 
 ## 📋 Changelog
 
-### v2.0.0 — Latest Release
+### v2.0.1 — Latest Release
+
+- **Embedded lyrics** — lyrics stored in the song's own tags (FLAC/Ogg `LYRICS`, MP3 `USLT`, M4A `©lyr`) now show up, synced or plain
+- **Lyrics order** — song tags → `.lrc` next to the file → cached online lyrics → online search
+
+### v2.0.0
 
 - **New "Obi" design** — new fonts, consistent spacing and colors, sentence-case labels, and every page tidied (Home, Library, Favorites, Albums, Artists, Folders, Playlists, Smart, Equalizer, Settings)
 - **Search in the top bar** — search inline with `Ctrl+K` instead of a separate window
