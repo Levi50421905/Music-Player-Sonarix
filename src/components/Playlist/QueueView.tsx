@@ -8,6 +8,7 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from "react";
+import { scrollIntoContainer } from "../../lib/scrollIntoContainer";
 import React from "react";
 import { usePlayerStore, useLibraryStore } from "../../store";
 import type { QueueItem } from "../../store";
@@ -69,10 +70,10 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
       if (songIndexInContext >= 0) {
         // Set context mulai dari lagu yang diklik → queue otomatis di-reset dari posisi itu
         if (onPlayFromQueue) {
-          onPlayFromQueue(safeContext, songIndexInContext, contextName || "Queue");
+          onPlayFromQueue(safeContext, songIndexInContext, contextName || "Antrian");
         } else {
           // Fallback: langsung play via setPlayContext + onPlay
-          setPlayContext(safeContext, songIndexInContext, contextName || "Queue");
+          setPlayContext(safeContext, songIndexInContext, contextName || "Antrian");
           onPlay(item.song);
         }
       } else {
@@ -88,7 +89,7 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
     setTimeout(() => {
       const el = rowRefsMap.current.get(uid);
       if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        scrollIntoContainer(el as HTMLElement);
         setTimeout(() => setHighlightedUid(null), 2000);
       }
     }, 50);
@@ -103,7 +104,7 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
 
   const handleAddContextToQueue = useCallback(() => {
     addableFromContext.forEach((song: Song) => addToManualQueue(song));
-    toastSuccess(`Added ${addableFromContext.length} tracks from "${contextName}"`);
+    toastSuccess(`${addableFromContext.length} lagu dari "${contextName}" ditambahkan ke antrian`);
   }, [addableFromContext, addToManualQueue, contextName]);
 
   const [showSaveDialog, setShowSaveDialog] = useState(false);
@@ -114,8 +115,8 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
   useEffect(() => {
     if (showSaveDialog) {
       const defaultName = contextName
-        ? `${contextName} — ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`
-        : `Queue ${new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+        ? `${contextName} — ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "short" })}`
+        : `Antrian ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
       setSaveName(defaultName);
       setTimeout(() => saveInputRef.current?.select(), 50);
     }
@@ -130,10 +131,10 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
       for (const item of safeQueue) await addToPlaylist(db, playlistId, item.song.id);
       const updated = await getPlaylists(db);
       setPlaylists(updated);
-      toastSuccess(`Playlist "${saveName.trim()}" saved (${safeQueue.length} tracks)`);
+      toastSuccess(`Playlist "${saveName.trim()}" disimpan (${safeQueue.length} lagu)`);
       setShowSaveDialog(false);
       setSaveName("");
-    } catch { toastError("Failed to save playlist"); } finally { setIsSaving(false); }
+    } catch { toastError("Playlist gagal disimpan. Coba lagi."); } finally { setIsSaving(false); }
   }, [saveName, safeQueue, setPlaylists]);
 
   // Drag & drop
@@ -146,7 +147,7 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
   const totalMin    = Math.round(safeQueue.reduce((a: number, x: QueueItem) => a + (x.song.duration || 0), 0) / 60);
   const manualCount = safeQueue.filter((x: QueueItem) => x.fromManual).length;
   const undoCount   = Array.isArray(_queueHistory) ? _queueHistory.length : 0;
-  const lastUndoDesc = undoCount > 0 ? (_queueHistory[0]?.description ?? "last action") : "";
+  const lastUndoDesc = undoCount > 0 ? (_queueHistory[0]?.description ?? "tindakan terakhir") : "";
 
   const handleDragHandlePointerDown = useCallback((e: React.PointerEvent, idx: number) => {
     if (e.button !== undefined && e.button !== 0) return;
@@ -192,7 +193,7 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
   const ghostItem = dragIdx !== null ? safeQueue[dragIdx] : null;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", position: "relative" }}>
+    <div className="q-view">
 
       {/* Ghost drag preview */}
       {ghostPos && ghostItem && (
@@ -200,9 +201,9 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
           position: "fixed", left: ghostPos.x - 16, top: ghostPos.y - 18,
           pointerEvents: "none", zIndex: 9999,
           background: "var(--bg-overlay)",
-          border: `1px solid ${ghostItem.fromManual ? "rgba(236,72,153,0.5)" : "rgba(124,58,237,0.5)"}`,
+          border: `1px solid ${ghostItem.fromManual ? "rgba(236,72,153,0.5)" : "color-mix(in srgb, var(--accent) 50%, transparent)"}`,
           borderRadius: "var(--radius-md, 8px)", padding: "5px 12px",
-          fontSize: 12, color: ghostItem.fromManual ? "#f9a8d4" : "var(--accent-light, #c4b5fd)",
+          fontSize: 12, color: ghostItem.fromManual ? "#f9a8d4" : "var(--accent-light)",
           boxShadow: "0 8px 32px rgba(0,0,0,0.7)",
           maxWidth: 240, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
           opacity: 0.95,
@@ -211,355 +212,171 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
         </div>
       )}
 
-      {/* ── Header ── */}
-      <div style={{ flexShrink: 0, marginBottom: 10 }}>
-
-        {/* Title + stats + clear */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-          <div>
-            <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)" }}>Queue</h3>
-            <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-              {manualCount > 0 && (
-                <span style={{ color: "#EC4899", fontWeight: 600 }}>{manualCount} manual · </span>
-              )}
-              {safeQueue.length} upcoming
-              {totalMin > 0 && ` · ~${totalMin} min`}
-              {shuffleMode !== "off" && (
-                <span style={{
-                  marginLeft: 8, fontSize: 10,
-                  color: "var(--accent-light, #a78bfa)",
-                  background: "rgba(124,58,237,0.15)",
-                  padding: "1px 7px", borderRadius: 10,
-                  border: "1px solid rgba(124,58,237,0.3)",
-                }}>
-                  ⇄ {shuffleMode}
-                </span>
-              )}
-            </p>
-          </div>
-          {safeQueue.length > 0 && (
-            <button
-              onClick={() => clearManualQueue?.()}
-              style={{
-                padding: "5px 12px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                background: "transparent", border: "1px solid var(--border-medium)",
-                color: "var(--text-muted)", cursor: "pointer", fontFamily: "inherit",
-              }}
-              onMouseEnter={e => { e.currentTarget.style.borderColor = "rgba(239,68,68,0.4)"; e.currentTarget.style.color = "#f87171"; }}
-              onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border-medium)"; e.currentTarget.style.color = "var(--text-muted)"; }}
-            >
-              Clear all
+      {/* ── Kepala: ringkasan + tombol ikon ── */}
+      <div className="q-head">
+        <div className="q-summary">
+          <span>
+            {safeQueue.length > 0
+              ? <><strong>{safeQueue.length}</strong> lagu berikutnya{totalMin > 0 && ` · ±${totalMin} menit`}</>
+              : "Belum ada lagu berikutnya"}
+          </span>
+          {shuffleMode !== "off" && <span className="q-chip">Acak</span>}
+        </div>
+        <div className="q-tools">
+          <button className="q-tool" disabled={undoCount === 0}
+            title={undoCount > 0 ? `Urungkan: ${lastUndoDesc}` : "Tidak ada yang bisa diurungkan"}
+            aria-label="Urungkan perubahan antrian"
+            onClick={() => { const ok = undoQueueAction?.(); if (ok) toastInfo(`Diurungkan: ${lastUndoDesc}`); }}>
+            <UndoIcon />
+          </button>
+          {manualCount > 1 && (
+            <button className={`q-tool${isQueueShuffled ? " is-on" : ""}`}
+              title={isQueueShuffled ? "Sudah diacak — urungkan untuk mengembalikan urutan" : "Acak lagu yang kamu tambahkan"}
+              aria-label="Acak lagu yang kamu tambahkan"
+              onClick={() => { shuffleQueueOnly?.(); toastInfo("Lagu yang kamu tambahkan diacak"); }}>
+              <ShuffleIcon />
+            </button>
+          )}
+          <button className="q-tool" disabled={safeQueue.length === 0}
+            title="Simpan antrian sebagai playlist" aria-label="Simpan antrian sebagai playlist"
+            onClick={() => setShowSaveDialog(true)}>
+            <SaveIcon />
+          </button>
+          {manualCount > 0 && (
+            <button className="q-tool is-danger" title="Kosongkan lagu yang kamu tambahkan" aria-label="Kosongkan lagu yang kamu tambahkan"
+              onClick={() => clearManualQueue?.()}>
+              <ClearIcon />
             </button>
           )}
         </div>
-
-        {/* Context banner */}
-        {contextName && (
-          <div style={{
-            display: "flex", alignItems: "center", gap: 10,
-            padding: "8px 11px", borderRadius: "var(--radius-md, 8px)", marginBottom: 8,
-            background: "rgba(124,58,237,0.07)", border: "1px solid rgba(124,58,237,0.15)",
-          }}>
-            <div style={{
-              width: 28, height: 28, borderRadius: 7,
-              background: "rgba(124,58,237,0.2)", border: "1px solid rgba(124,58,237,0.3)",
-              display: "flex", alignItems: "center", justifyContent: "center", fontSize: 13, flexShrink: 0,
-            }}>♫</div>
-            <div style={{ flex: 1, overflow: "hidden" }}>
-              <p style={{ fontSize: 11, color: "var(--text-muted)", margin: 0 }}>Playing from</p>
-              <p style={{ fontSize: 12, color: "var(--accent-light, #a78bfa)", fontWeight: 600, margin: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {contextName}
-                <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> · {safeContext.length} tracks</span>
-              </p>
-            </div>
-            {canAddContextToQueue && (
-              <button
-                onClick={handleAddContextToQueue}
-                title={`Add ${addableFromContext.length} remaining tracks`}
-                style={{
-                  padding: "4px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11, flexShrink: 0,
-                  background: "rgba(124,58,237,0.18)", border: "1px solid rgba(124,58,237,0.4)",
-                  color: "var(--accent-light, #a78bfa)", cursor: "pointer", fontFamily: "inherit",
-                  display: "flex", alignItems: "center", gap: 4, whiteSpace: "nowrap",
-                }}
-              >
-                +{addableFromContext.length} to queue
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Action buttons */}
-        <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginBottom: 8 }}>
-          <QueueActionBtn
-            label="Undo"
-            icon={<UndoIcon />}
-            badge={undoCount > 0 ? String(undoCount) : undefined}
-            disabled={undoCount === 0}
-            color="var(--accent-light, #a78bfa)"
-            colorDim="rgba(124,58,237,0.15)"
-            colorBorder="rgba(124,58,237,0.3)"
-            title={undoCount > 0 ? `Undo: ${lastUndoDesc}` : "Nothing to undo"}
-            onClick={() => { const ok = undoQueueAction?.(); if (ok) toastInfo(`Undone: ${lastUndoDesc}`); }}
-          />
-          {manualCount > 0 && (
-            <QueueActionBtn
-              label={isQueueShuffled ? "Shuffled" : "Shuffle queue"}
-              icon={<ShuffleIcon />}
-              active={isQueueShuffled}
-              color="#f9a8d4"
-              colorDim="rgba(236,72,153,0.12)"
-              colorBorder="rgba(236,72,153,0.3)"
-              title={isQueueShuffled ? "Undo to restore order" : "Shuffle manual queue only"}
-              onClick={() => { shuffleQueueOnly?.(); toastInfo("Manual queue shuffled"); }}
-            />
-          )}
-          <QueueActionBtn
-            label="Save as playlist"
-            icon={<SaveIcon />}
-            disabled={safeQueue.length === 0}
-            color="#34D399"
-            colorDim="rgba(16,185,129,0.1)"
-            colorBorder="rgba(16,185,129,0.3)"
-            title="Save current queue as a playlist"
-            onClick={() => setShowSaveDialog(true)}
-          />
-        </div>
-
-        {/* Search */}
-        {safeQueue.length > 3 && (
-          <div style={{ position: "relative" }}>
-            <span style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--text-faint)", fontSize: 12, pointerEvents: "none" }}>
-              <SearchIcon />
-            </span>
-            <input
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              placeholder={`Search ${safeQueue.length} tracks…`}
-              style={{
-                width: "100%", padding: "7px 28px",
-                background: "var(--bg-overlay)", border: "1px solid var(--border)",
-                borderRadius: "var(--radius-md, 8px)", color: "var(--text-primary)", fontSize: 12,
-                fontFamily: "inherit", outline: "none",
-              }}
-              onFocus={e => e.currentTarget.style.borderColor = "rgba(124,58,237,0.4)"}
-              onBlur={e => e.currentTarget.style.borderColor = "var(--border)"}
-            />
-            {searchQuery && (
-              <button onClick={() => setSearchQuery("")} style={{
-                position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)",
-                background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 13,
-              }}>✕</button>
-            )}
-
-            {/* Search results dropdown */}
-            {searchQuery.trim() && (
-              <div style={{
-                position: "absolute", top: "calc(100% + 4px)", left: 0, right: 0,
-                background: "var(--bg-overlay)", border: "1px solid var(--border-medium)",
-                borderRadius: "var(--radius-lg, 12px)",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.6)", zIndex: 50, maxHeight: 220, overflowY: "auto",
-              }}>
-                {searchResults.length > 0 ? (
-                  <>
-                    <p style={{ fontSize: 10, color: "var(--text-faint)", padding: "6px 12px 4px", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}>
-                      {searchResults.length} result{searchResults.length !== 1 ? "s" : ""} — klik untuk jump & play
-                    </p>
-                    {searchResults.map((item: QueueItem) => {
-                      const idx = safeQueue.findIndex((x: QueueItem) => x.uid === item.uid);
-                      return (
-                        <div key={item.uid} onClick={() => {
-                          handleJumpToSong(item.uid);
-                        }}
-                          style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 12px", cursor: "pointer" }}
-                          onMouseEnter={e => (e.currentTarget.style.background = "rgba(124,58,237,0.08)")}
-                          onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-                        >
-                          <span style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "monospace", width: 24, textAlign: "right", flexShrink: 0 }}>#{idx + 1}</span>
-                          <CoverArt id={item.song.id} coverArt={item.song.cover_art} hasCover={item.song.has_cover} size={28} />
-                          <div style={{ flex: 1, overflow: "hidden" }}>
-                            <div style={{ fontSize: 12, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-primary)" }}>
-                              {item.song.title}
-                            </div>
-                            <div style={{ fontSize: 10, color: "var(--text-muted)" }}>{item.song.artist}</div>
-                          </div>
-                          {item.fromManual && (
-                            <span style={{
-                              fontSize: 9, padding: "1px 5px", borderRadius: 4,
-                              background: "rgba(236,72,153,0.15)", color: "#EC4899",
-                              border: "1px solid rgba(236,72,153,0.3)", flexShrink: 0, fontWeight: 700,
-                            }}>manual</span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </>
-                ) : (
-                  <p style={{ fontSize: 12, color: "var(--text-faint)", padding: "10px 12px" }}>
-                    No tracks matching "{searchQuery}"
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
       </div>
+
+      {/* Asal lagu yang sedang diputar */}
+      {contextName && (
+        <div className="q-context">
+          <span className="q-context-text">
+            Diputar dari <strong>{contextName}</strong> · {safeContext.length} lagu
+          </span>
+          {canAddContextToQueue && (
+            <button className="q-link" onClick={handleAddContextToQueue}
+              title={`Tambahkan ${addableFromContext.length} lagu tersisa ke antrian manual`}>
+              +{addableFromContext.length} ke antrian
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Saring — hanya untuk antrian panjang */}
+      {safeQueue.length > 8 && (
+        <div className="q-search">
+          <SearchIcon />
+          <input value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
+            placeholder={`Saring ${safeQueue.length} lagu…`} aria-label="Saring antrian" />
+          {searchQuery && <button onClick={() => setSearchQuery("")} aria-label="Hapus">✕</button>}
+          {searchQuery.trim() && (
+            <div className="q-search-results">
+              {searchResults.length > 0 ? searchResults.map((item: QueueItem) => {
+                const idx = safeQueue.findIndex((x: QueueItem) => x.uid === item.uid);
+                return (
+                  <button key={item.uid} className="q-search-row" onClick={() => handleJumpToSong(item.uid)}>
+                    <span className="q-num">{idx + 1}</span>
+                    <CoverArt id={item.song.id} coverArt={item.song.cover_art} hasCover={item.song.has_cover} size={28} />
+                    <span className="q-text">
+                      <span className="q-title">{item.song.title}</span>
+                      <span className="q-sub">{item.song.artist}</span>
+                    </span>
+                  </button>
+                );
+              }) : <p className="q-search-empty">Tidak ada lagu yang cocok.</p>}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Save Playlist Dialog ── */}
       {showSaveDialog && (
-        <div style={{
-          position: "fixed", inset: 0, zIndex: 300,
-          background: "rgba(0,0,0,0.65)", backdropFilter: "blur(6px)",
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}
-          onClick={() => !isSaving && setShowSaveDialog(false)}
-        >
-          <div style={{
-            background: "var(--bg-overlay)", border: "1px solid rgba(16,185,129,0.3)",
-            borderRadius: "var(--radius-xl, 16px)", padding: "22px 24px", width: 360,
-            boxShadow: "0 16px 48px rgba(0,0,0,0.8)",
-          }}
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 style={{ fontWeight: 700, fontSize: 14, marginBottom: 5, color: "var(--text-primary)" }}>Save as playlist</h3>
-            <p style={{ fontSize: 12, color: "var(--text-muted)", marginBottom: 14, lineHeight: 1.5 }}>
-              {safeQueue.length} tracks will be saved in current order.
-            </p>
-            <input
-              ref={saveInputRef} value={saveName}
-              onChange={e => setSaveName(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") handleSaveAsPlaylist(); if (e.key === "Escape") setShowSaveDialog(false); }}
-              placeholder="Playlist name…"
-              style={{
-                width: "100%", padding: "9px 12px",
-                background: "var(--bg-muted)", border: "1px solid rgba(16,185,129,0.4)",
-                borderRadius: "var(--radius-md, 8px)", color: "var(--text-primary)",
-                fontSize: 13, fontFamily: "inherit", outline: "none", marginBottom: 14,
-                boxSizing: "border-box",
-              }}
-            />
-            <div style={{ display: "flex", gap: 8 }}>
-              <button onClick={() => setShowSaveDialog(false)} disabled={isSaving} style={{
-                flex: 1, padding: "8px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                background: "transparent", border: "1px solid var(--border-medium)",
-                color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit",
-              }}>Cancel</button>
-              <button onClick={handleSaveAsPlaylist} disabled={isSaving || !saveName.trim()} style={{
-                flex: 2, padding: "8px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                background: saveName.trim() ? "linear-gradient(135deg, #10B981, #06B6D4)" : "var(--bg-muted)",
-                border: "none", color: "white", cursor: saveName.trim() && !isSaving ? "pointer" : "not-allowed",
-                fontFamily: "inherit", fontWeight: 600, opacity: saveName.trim() && !isSaving ? 1 : 0.5,
-              }}>
-                {isSaving ? "Saving…" : "Save"}
+        <div className="modal-backdrop" style={{ zIndex: 300 }} onClick={() => !isSaving && setShowSaveDialog(false)}>
+          <div className="modal" role="dialog" aria-modal="true" style={{ width: "min(420px, 100%)" }} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div style={{ flex: 1 }}>
+                <div className="modal-title">Simpan antrian sebagai playlist</div>
+                <div className="modal-sub">{safeQueue.length} lagu disimpan sesuai urutan sekarang.</div>
+              </div>
+            </div>
+            <div className="modal-body">
+              <input
+                ref={saveInputRef} value={saveName} className="input" style={{ width: "100%" }}
+                onChange={e => setSaveName(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") handleSaveAsPlaylist(); if (e.key === "Escape") setShowSaveDialog(false); }}
+                placeholder="Nama playlist"
+                aria-label="Nama playlist"
+              />
+            </div>
+            <div className="modal-foot">
+              <button className="btn is-ghost" onClick={() => setShowSaveDialog(false)} disabled={isSaving}>Batal</button>
+              <button className="btn is-primary" onClick={handleSaveAsPlaylist} disabled={isSaving || !saveName.trim()}>
+                {isSaving ? "Menyimpan…" : "Simpan playlist"}
               </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Queue list ── */}
-      <div style={{ flex: 1, overflow: "auto" }}>
-        {/* Now Playing */}
+      {/* ── Daftar ── */}
+      <div className="q-list">
         {currentSong && (
-          <div style={{ marginBottom: 14 }}>
-            <SectionLabel color="var(--accent-light, #a78bfa)" icon="▶">Now playing</SectionLabel>
-            <QueueRow
-              song={currentSong} index={0}
-              isActive isNowPlaying
-              onPlay={onPlay} onRemove={null}
-              isDragging={false} isDragOver={false} isHighlighted={false}
-              onDragHandlePointerDown={null}
-            />
-          </div>
+          <>
+            <div className="q-label">Sedang diputar</div>
+            <QueueRow song={currentSong} index={0} isActive isNowPlaying
+              onPlay={onPlay} onRemove={null} isDragging={false} isDragOver={false} isHighlighted={false}
+              onDragHandlePointerDown={null} />
+          </>
         )}
 
         {safeQueue.length > 0 ? (
-          <div>
-            <SectionLabel color="var(--text-muted)" icon="⠿">Up next · klik untuk play · drag untuk reorder</SectionLabel>
-            {safeQueue.map((item: QueueItem, i: number) => (
-              <div
-                key={item.uid}
-                ref={el => {
-                  rowRefs.current[i] = el;
-                  if (el) rowRefsMap.current.set(item.uid, el);
-                  else rowRefsMap.current.delete(item.uid);
-                }}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                style={{
-                  touchAction: dragItemRef.current !== null ? "none" : "auto",
-                  opacity: dragIdx === i ? 0.25 : 1,
-                  transition: dragIdx === null ? "opacity 0.15s" : "none",
-                  borderTop: dragOverIdx === i && dragIdx !== i
-                    ? "2px solid rgba(124,58,237,0.6)" : "2px solid transparent",
-                }}
-              >
-                <QueueRow
-                  song={item.song} index={i + 1}
-                  isManual={item.fromManual}
-                  isDragging={dragIdx === i}
-                  isDragOver={dragOverIdx === i && dragIdx !== i}
-                  isHighlighted={highlightedUid === item.uid}
-                  onPlay={() => handleQueueItemPlay(item, i)}
-                  onRemove={() => removeFromUnified?.(item.uid)}
-                  onDragHandlePointerDown={(e) => handleDragHandlePointerDown(e, i)}
-                />
-              </div>
-            ))}
+          <div title="Klik untuk memutar · seret pegangan untuk mengubah urutan">
+            {safeQueue.map((item: QueueItem, i: number) => {
+              const prev = safeQueue[i - 1];
+              const label = i === 0 || prev.fromManual !== item.fromManual
+                ? (item.fromManual ? "Kamu tambahkan" : contextName ? `Berikutnya dari ${contextName}` : "Berikutnya")
+                : null;
+              return (
+                <React.Fragment key={item.uid}>
+                  {label && <div className="q-label">{label}</div>}
+                  <div
+                    ref={el => {
+                      rowRefs.current[i] = el;
+                      if (el) rowRefsMap.current.set(item.uid, el);
+                      else rowRefsMap.current.delete(item.uid);
+                    }}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    className={`q-slot${dragIdx === i ? " is-dragging" : ""}${dragOverIdx === i && dragIdx !== i ? " is-drop" : ""}`}
+                    style={{ touchAction: dragItemRef.current !== null ? "none" : "auto" }}
+                  >
+                    <QueueRow
+                      song={item.song} index={i + 1}
+                      isManual={item.fromManual}
+                      isDragging={dragIdx === i}
+                      isDragOver={dragOverIdx === i && dragIdx !== i}
+                      isHighlighted={highlightedUid === item.uid}
+                      onPlay={() => handleQueueItemPlay(item, i)}
+                      onRemove={() => removeFromUnified?.(item.uid)}
+                      onDragHandlePointerDown={(e) => handleDragHandlePointerDown(e, i)}
+                    />
+                  </div>
+                </React.Fragment>
+              );
+            })}
             <div
               ref={el => { rowRefs.current[safeQueue.length] = el; }}
-              style={{ height: 10, borderTop: dragOverIdx === safeQueue.length ? "2px solid rgba(124,58,237,0.6)" : "2px solid transparent" }}
+              className={`q-slot-end${dragOverIdx === safeQueue.length ? " is-drop" : ""}`}
             />
           </div>
         ) : (
-          <div style={{
-            display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center",
-            padding: "36px 20px", textAlign: "center", gap: 14,
-          }}>
-            <div style={{
-              width: 60, height: 60, borderRadius: 16,
-              background: "var(--bg-overlay)",
-              border: "1px solid var(--border)",
-              display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24,
-              color: "var(--text-faint)",
-            }}>
-              ≡
-            </div>
-            <div>
-              <p style={{ fontSize: 14, fontWeight: 600, color: "var(--text-muted)", marginBottom: 5 }}>Queue is empty</p>
-              <p style={{ fontSize: 12, color: "var(--text-faint)", lineHeight: 1.7, maxWidth: 280 }}>
-                Right-click a track in the library to add it here,
-                or use "Play Next" to queue a track immediately.
-              </p>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 5, width: "100%", maxWidth: 240 }}>
-              {[
-                { key: "Right-click", desc: "Add to Queue" },
-                { key: "Ctrl+click",  desc: "Play Next" },
-              ].map(tip => (
-                <div key={tip.key} style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  padding: "6px 11px", borderRadius: "var(--radius-md, 8px)",
-                  background: "var(--bg-overlay)", border: "1px solid var(--border)",
-                }}>
-                  <kbd style={{
-                    fontSize: 10, padding: "2px 7px", borderRadius: 4,
-                    background: "var(--bg-muted)", border: "1px solid var(--border-medium)",
-                    color: "var(--accent-light, #a78bfa)", fontFamily: "'Space Mono', monospace",
-                  }}>{tip.key}</kbd>
-                  <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{tip.desc}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Legend */}
-        {safeQueue.length > 0 && manualCount > 0 && (
-          <div style={{ display: "flex", gap: 14, padding: "10px 4px", borderTop: "1px solid var(--border-subtle)", marginTop: 8 }}>
-            <LegendDot color="#EC4899" label="Manual queue" />
-            <LegendDot color="var(--accent-light, #a78bfa)" label="From context" />
+          <div className="q-empty">
+            <strong>Antrian kosong</strong>
+            <span>Klik kanan lagu mana pun lalu pilih <em>Tambah ke antrian</em> atau <em>Putar berikutnya</em>.</span>
           </div>
         )}
       </div>
@@ -569,65 +386,7 @@ export default function QueueView({ onPlay, onPlayFromQueue }: Props) {
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
-function SectionLabel({ children, color, icon }: { children: React.ReactNode; color: string; icon?: string }) {
-  return (
-    <p style={{
-      fontSize: 10, color, textTransform: "uppercase",
-      letterSpacing: "0.1em", fontWeight: 700, marginBottom: 6,
-      padding: "0 4px", display: "flex", alignItems: "center", gap: 5,
-    }}>
-      {icon && <span style={{ fontSize: 11 }}>{icon}</span>}
-      {children}
-    </p>
-  );
-}
-
-function LegendDot({ color, label }: { color: string; label: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: 11, color: "var(--text-muted)" }}>
-      <span style={{ width: 7, height: 7, borderRadius: "50%", background: color, flexShrink: 0 }} />
-      {label}
-    </div>
-  );
-}
-
-function QueueActionBtn({ label, icon, badge, disabled, active, color, colorDim, colorBorder, title, onClick }: {
-  label: string; icon: React.ReactNode; badge?: string;
-  disabled?: boolean; active?: boolean;
-  color: string; colorDim: string; colorBorder: string;
-  title?: string; onClick: () => void;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      title={title}
-      style={{
-        display: "flex", alignItems: "center", gap: 5,
-        padding: "5px 10px", borderRadius: "var(--radius-md, 8px)", fontSize: 11,
-        border: `1px solid ${disabled ? "var(--border)" : colorBorder}`,
-        background: (active || badge) && !disabled ? colorDim : "transparent",
-        color: disabled ? "var(--text-faint)" : color,
-        cursor: disabled ? "not-allowed" : "pointer",
-        fontFamily: "inherit", opacity: disabled ? 0.45 : 1,
-      }}
-    >
-      {icon}
-      <span>{label}</span>
-      {badge && (
-        <span style={{
-          background: colorDim, borderRadius: 10, padding: "0px 5px",
-          fontSize: 9, fontFamily: "monospace",
-          border: `1px solid ${colorBorder}`,
-        }}>
-          {badge}
-        </span>
-      )}
-    </button>
-  );
-}
-
-function QueueRow({ song, index, isActive, isNowPlaying, isManual, isDragging, isDragOver, isHighlighted, onPlay, onRemove, onDragHandlePointerDown }: {
+function QueueRow({ song, index, isActive, isNowPlaying, isManual, isDragging, isHighlighted, onPlay, onRemove, onDragHandlePointerDown }: {
   song: Song; index: number;
   isActive?: boolean; isNowPlaying?: boolean; isManual?: boolean;
   isDragging?: boolean; isDragOver?: boolean; isHighlighted?: boolean;
@@ -635,119 +394,47 @@ function QueueRow({ song, index, isActive, isNowPlaying, isManual, isDragging, i
   onRemove: (() => void) | null;
   onDragHandlePointerDown: ((e: React.PointerEvent) => void) | null;
 }) {
-  const [hovered, setHovered] = useState(false);
-
+  const cls = ["q-row", isActive && "is-active", isNowPlaying && "is-now", isManual && "is-manual",
+    isDragging && "is-dragging", isHighlighted && "is-highlighted"].filter(Boolean).join(" ");
   return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        display: "flex", alignItems: "center", gap: 8,
-        padding: "6px 8px", borderRadius: "var(--radius-md, 8px)", marginBottom: 2,
-        background: isHighlighted ? "rgba(124,58,237,0.2)"
-          : isActive ? "rgba(124,58,237,0.12)"
-          : hovered ? "rgba(255,255,255,0.04)" : "transparent",
-        border: isHighlighted ? "1px solid rgba(124,58,237,0.5)"
-          : isActive ? "1px solid rgba(124,58,237,0.2)"
-          : isDragOver ? "1px solid rgba(124,58,237,0.4)"
-          : isManual ? "1px solid rgba(236,72,153,0.1)"
-          : "1px solid transparent",
-        userSelect: "none",
-        // [FIX] cursor pointer untuk menunjukkan bisa diklik
-        cursor: isNowPlaying ? "default" : "pointer",
-        transition: "background 0.1s, border-color 0.1s",
-      }}
-    >
-      {/* Drag handle — hanya muncul saat hover, HANYA ini yang trigger drag */}
-      {!isNowPlaying && onDragHandlePointerDown && (
-        <span
-          onPointerDown={e => {
-            e.stopPropagation(); // jangan propagate ke row click
-            onDragHandlePointerDown(e);
-          }}
-          title="Drag to reorder"
-          style={{
-            color: hovered || isDragging ? (isManual ? "#EC4899" : "var(--accent-light, #a78bfa)") : "transparent",
-            fontSize: 14, flexShrink: 0, padding: "4px 2px",
-            cursor: "grab", userSelect: "none", touchAction: "none",
-            transition: "color 0.15s",
-          }}
-        >⠿</span>
-      )}
-      {isNowPlaying && <span style={{ width: 18, flexShrink: 0 }} />}
-
-      {/* Index / playing indicator */}
-      <span style={{
-        width: 24, textAlign: "center", fontSize: 11,
-        color: isActive ? "var(--accent-light, #a78bfa)" : isManual ? "#EC4899" : "var(--text-faint)",
-        fontFamily: "monospace", flexShrink: 0, fontWeight: isActive ? 700 : 400,
-      }}>
-        {isActive ? "▶" : index}
-      </span>
-
-      {/* Song info — klik row = play */}
-      <div
-        onClick={() => !isNowPlaying && onPlay(song)}
-        style={{ display: "flex", alignItems: "center", gap: 8, flex: 1, overflow: "hidden" }}
-      >
-        <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={34} />
-        <div style={{ flex: 1, overflow: "hidden" }}>
-          <div style={{
-            fontWeight: 500, fontSize: 13, color: isActive ? "#c4b5fd" : hovered && !isNowPlaying ? "var(--accent-light)" : "var(--text-primary)",
-            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-            transition: "color 0.1s",
-          }}>
-            {song.title}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{song.artist}</div>
-        </div>
-      </div>
-
-      {/* Manual badge */}
-      {isManual && !isNowPlaying && (
-        <span style={{
-          fontSize: 10, padding: "1px 7px", borderRadius: 10, flexShrink: 0,
-          background: "rgba(236,72,153,0.15)", color: "#EC4899",
-          border: "1px solid rgba(236,72,153,0.3)", fontWeight: 600,
-        }}>
-          manual
+    <div className={cls} onClick={() => !isNowPlaying && onPlay(song)}>
+      {!isNowPlaying && onDragHandlePointerDown ? (
+        <span className="q-handle" title="Seret untuk mengubah urutan"
+          onPointerDown={e => { e.stopPropagation(); onDragHandlePointerDown(e); }}
+          onClick={e => e.stopPropagation()}>
+          <svg width="10" height="14" viewBox="0 0 10 14" fill="currentColor"><circle cx="3" cy="3" r="1.2"/><circle cx="7" cy="3" r="1.2"/><circle cx="3" cy="7" r="1.2"/><circle cx="7" cy="7" r="1.2"/><circle cx="3" cy="11" r="1.2"/><circle cx="7" cy="11" r="1.2"/></svg>
         </span>
-      )}
-
-      {/* Duration */}
-      <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace", flexShrink: 0 }}>
-        {fmt(song.duration)}
+      ) : <span className="q-handle is-blank" />}
+      <span className="q-num">{isActive ? <span className="q-eq" aria-label="Sedang diputar"><i /><i /><i /></span> : index}</span>
+      <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={34} />
+      <span className="q-text">
+        <span className="q-title">{song.title}</span>
+        <span className="q-sub">{song.artist}</span>
       </span>
-
-      {/* Remove */}
+      <span className="q-dur">{fmt(song.duration)}</span>
       {onRemove && !isNowPlaying && (
-        <button
-          onClick={e => { e.stopPropagation(); onRemove(); }}
-          style={{
-            width: 22, height: 22, borderRadius: "var(--radius-sm, 6px)", fontSize: 12,
-            background: "transparent", border: "1px solid transparent",
-            color: "var(--text-faint)", cursor: "pointer",
-            opacity: hovered ? 1 : 0, transition: "opacity 0.15s, color 0.15s",
-            display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-          }}
-          onMouseEnter={e => { e.currentTarget.style.color = "#f87171"; e.currentTarget.style.borderColor = "rgba(239,68,68,0.3)"; }}
-          onMouseLeave={e => { e.currentTarget.style.color = "var(--text-faint)"; e.currentTarget.style.borderColor = "transparent"; }}
-          title="Remove from queue"
-        >✕</button>
+        <button className="q-remove" onClick={e => { e.stopPropagation(); onRemove(); }}
+          title="Hapus dari antrian" aria-label="Hapus dari antrian">
+          <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
+        </button>
       )}
     </div>
   );
 }
 
+function ClearIcon() {
+  return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M2 4h12M6 4V2.5h4V4M4 4l.7 9.5h6.6L12 4"/></svg>;
+}
+
 // Tiny SVG icons
 function UndoIcon() {
-  return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7L1 5l2-2"/><path d="M1 5h9a5 5 0 010 10H6"/></svg>;
+  return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M3 7L1 5l2-2"/><path d="M1 5h9a5 5 0 010 10H6"/></svg>;
 }
 function ShuffleIcon() {
-  return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 15 7 11 7"/><line x1="1" y1="13" x2="15" y2="3"/><polyline points="15 13 15 9 11 9"/><line x1="1" y1="3" x2="6" y2="8"/><line x1="9" y1="11" x2="15" y2="13"/></svg>;
+  return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 3 15 7 11 7"/><line x1="1" y1="13" x2="15" y2="3"/><polyline points="15 13 15 9 11 9"/><line x1="1" y1="3" x2="6" y2="8"/><line x1="9" y1="11" x2="15" y2="13"/></svg>;
 }
 function SaveIcon() {
-  return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2H3a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1V5l-3-3z"/><polyline points="13 5 10 5 10 2"/><path d="M4 14V9h8v5"/><path d="M6 9V7h4v2"/></svg>;
+  return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2H3a1 1 0 00-1 1v10a1 1 0 001 1h10a1 1 0 001-1V5l-3-3z"/><polyline points="13 5 10 5 10 2"/><path d="M4 14V9h8v5"/><path d="M6 9V7h4v2"/></svg>;
 }
 function SearchIcon() {
   return <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="7" cy="7" r="5"/><line x1="10.5" y1="10.5" x2="14" y2="14"/></svg>;

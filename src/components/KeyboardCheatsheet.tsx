@@ -87,102 +87,51 @@ export default function KeyboardCheatsheet({ open, onClose }: Props) {
     else { const t = setTimeout(() => setVisible(false), 220); return () => clearTimeout(t); }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onClose]);
+
   if (!visible && !open) return null;
 
   return (
-    <div
-      onClick={onClose}
-      style={{
-        position: "fixed", inset: 0, zIndex: 500,
-        background: "rgba(0,0,0,0.7)",
-        backdropFilter: "blur(10px)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        opacity: open ? 1 : 0,
-        transition: "opacity 0.22s ease",
-      }}
-    >
-      <div
-        onClick={e => e.stopPropagation()}
-        style={{
-          background: "var(--bg-surface)",
-          border: "1px solid var(--border-medium)",
-          borderRadius: "var(--radius-xl, 16px)",
-          padding: "24px 28px",
-          width: 660,
-          maxWidth: "94vw",
-          maxHeight: "86vh",
-          overflowY: "auto",
-          boxShadow: "0 32px 80px rgba(0,0,0,0.8)",
-          transform: open ? "translateY(0) scale(1)" : "translateY(12px) scale(0.97)",
-          transition: "transform 0.22s cubic-bezier(0.34,1.56,0.64,1)",
-        }}
-      >
-        {/* Header */}
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
-          <div>
-            <h2 style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", letterSpacing: "-0.3px" }}>
-              Keyboard shortcuts
-            </h2>
-            <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 3 }}>
-              Press <Kbd>?</Kbd> to open · <Kbd>Esc</Kbd> to close
-            </p>
+    <div className="modal-backdrop" style={{ zIndex: 500, opacity: open ? 1 : 0, transition: "opacity 0.16s ease", pointerEvents: open ? undefined : "none" }} onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" style={{ width: "min(720px, 94vw)" }} onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <div style={{ flex: 1 }}>
+            <div className="modal-title">Pintasan keyboard</div>
+            <div className="modal-sub">Tekan <Kbd>?</Kbd> kapan saja untuk membuka daftar ini.</div>
           </div>
-          <button onClick={onClose} style={{
-            width: 28, height: 28, borderRadius: "var(--radius-md, 8px)",
-            background: "transparent", border: "1px solid var(--border)",
-            color: "var(--text-muted)", cursor: "pointer", fontSize: 15,
-            display: "flex", alignItems: "center", justifyContent: "center",
-          }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--border-medium)"; e.currentTarget.style.color = "var(--text-primary)"; }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.color = "var(--text-muted)"; }}
-          >✕</button>
+          <button className="modal-close" onClick={onClose} aria-label="Tutup">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
         </div>
-
-        {/* Groups grid */}
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-          {SHORTCUT_GROUPS.map(group => (
-            <div key={group.group} style={{
-              background: "var(--bg-overlay)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-lg, 12px)",
-              padding: "12px 14px",
-            }}>
-              <div style={{
-                fontSize: 10, fontWeight: 700,
-                color: "var(--accent-light, #a78bfa)",
-                textTransform: "uppercase", letterSpacing: "0.1em",
-                marginBottom: 10, paddingBottom: 8,
-                borderBottom: "1px solid var(--border-subtle)",
-              }}>
-                {group.group}
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="modal-body">
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", columnGap: 32, rowGap: 22 }}>
+            {SHORTCUT_GROUPS.map(group => (
+              <section key={group.group}>
+                <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 6 }}>{group.group}</h3>
                 {group.items.map(item => (
-                  <div key={item.action} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                    <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>{item.action}</span>
-                    <div style={{ display: "flex", gap: 3, flexShrink: 0, alignItems: "center" }}>
-                      {item.keys.map((k, i) => (
-                        <span key={k} style={{ display: "flex", alignItems: "center", gap: 2 }}>
-                          <Kbd>{k}</Kbd>
-                          {i < item.keys.length - 1 && (
-                            <span style={{ fontSize: 9, color: "var(--text-faint)" }}>+</span>
-                          )}
-                        </span>
-                      ))}
-                    </div>
+                  <div key={item.action} style={{
+                    display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
+                    padding: "7px 0", borderBottom: "1px solid var(--border-subtle)",
+                  }}>
+                    <span style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>{item.action}</span>
+                    <span style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                      {item.keys.map(k => <Kbd key={k}>{k}</Kbd>)}
+                    </span>
                   </div>
                 ))}
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div style={{
-          marginTop: 16, paddingTop: 14,
-          borderTop: "1px solid var(--border-subtle)",
-          fontSize: 11, color: "var(--text-faint)", textAlign: "center",
-        }}>
-          Shortcuts inactive when focused in an input or textarea
+              </section>
+            ))}
+          </div>
+          <p style={{ marginTop: 18, fontSize: 12.5, color: "var(--text-muted)" }}>
+            Pintasan tidak aktif saat sedang mengetik di kolom teks.
+          </p>
         </div>
       </div>
     </div>
@@ -193,12 +142,13 @@ function Kbd({ children }: { children: React.ReactNode }) {
   return (
     <kbd style={{
       display: "inline-flex", alignItems: "center", justifyContent: "center",
-      padding: "2px 6px", borderRadius: 5,
-      fontSize: 10, fontFamily: "'Space Mono', monospace",
-      background: "var(--bg-muted)",
+      padding: "1px 7px", borderRadius: 5,
+      fontSize: 12, fontFamily: "inherit", fontWeight: 600,
+      background: "var(--bg-base)",
       border: "1px solid var(--border-medium)",
-      color: "var(--accent-light, #a78bfa)",
-      minWidth: 20, lineHeight: 1.4,
+      borderBottomWidth: 2,
+      color: "var(--text-primary)",
+      minWidth: 22, lineHeight: 1.5,
     }}>
       {children}
     </kbd>

@@ -1,5 +1,51 @@
 # Changelog
 
+## v2.0.0 — 2026-12-14
+
+Rilis besar: tampilan dirombak total ke gaya "Obi", antrian ditulis ulang, dan hampir semua halaman dirapikan.
+
+### Tampilan baru (Obi)
+- **Sistem desain baru** — font Bricolage Grotesque + Figtree, warna dan jarak seragam, label sentence case, tanpa badge mencolok
+- **Pencarian di topbar** — Cari langsung dari bilah atas (`Ctrl+K`), tidak lagi lewat jendela terpisah
+- **Pengaturan jadi halaman** — Bukan modal lagi; ada menu bagian di kiri, semua teks berbahasa Indonesia sehari-hari
+- **Halaman yang dirapikan** — Beranda, Pustaka, Favorit, Album, Artis, Folder, Playlist, Cerdas, Equalizer, dan Pengaturan
+
+### Antrian, acak, dan ulang
+- **Mesin antrian baru** — Lagu yang kamu tambahkan dipisah dari lagu konteks (album/playlist/folder)
+- **Tab Antrian** — Ringkasan durasi, urungkan, acak lagu tambahan, simpan antrian jadi playlist, filter saat antrian panjang
+- **Acak dan ulang** — Perilaku shuffle/repeat diperbaiki dan konsisten di bilah pemutar maupun layar penuh
+
+### Sedang diputar & lirik
+- **Panel kanan** — Tab Detail, Lirik, Antrian; resolusi audio, lagu berikutnya, dan "Tampilkan di folder"
+- **Layar penuh** — Obi vertikal, info format/kualitas, kartu lagu berikutnya, slider volume diperbaiki
+- **Lirik** — Baris aktif selalu di tengah, klik baris untuk lompat ke bagian itu (lirik sinkron)
+
+### Album, artis, folder, playlist
+- **Sampul kustom** — Ganti sampul folder, playlist, album, dan artis
+- **Album & artis** — Urutkan (judul, artis, tahun, terbaru), inisial berwarna kalau tidak ada sampul, "Lainnya dari artis ini"
+- **Folder** — Dikelompokkan per folder induk, urut nama/jumlah lagu/terbaru, path bisa diklik untuk membuka file manager
+- **Playlist** — Ganti nama langsung di judul, tanggal dibuat, hapus dari halaman playlist
+
+### Cerdas & equalizer
+- **Mood berbahasa Indonesia** — Untuk saat ini, Penuh energi, Santai, Fokus, dan lainnya; sampul mosaik dari lagu di dalamnya
+- **Kolom BPM** — Hanya muncul untuk mood yang ditentukan tempo
+- **Equalizer** — Panel lebih lebar, slider lebih tinggi, label Hz/kHz dan wilayah Bass/Mid/Treble
+
+### Beranda & pustaka
+- **Profil pustaka** — Rincian format, kualitas, dan isi pustaka di beranda
+- **Lihat semua** — Rak di beranda bisa dibuka penuh
+- **Filter rating** — Saring lagu menurut bintang
+- **Penanda lagu baru & hitungan putar** — Diperbaiki
+
+### Perbaikan
+- **Crash Rust saat startup** — Tauri dinaikkan ke 2.13 beserta semua plugin
+- **File M4A** — Diputar lewat decoder Rust; WMA/APE dikeluarkan dari daftar format karena tidak punya decoder
+- **Cache decode** — Kunci cache memakai ukuran + waktu ubah file, jadi file yang diganti tidak memutar versi lama; dua decode bersamaan tidak bentrok
+- **Tombol tutup jendela** — Perilaku close/close-to-tray diperbaiki
+- **Pemantau folder** — Folder yang dihapus atau drive yang dicabut tidak lagi meninggalkan watcher menggantung
+
+---
+
 ## v1.2.3 — 2026-07-01
 
 ### Pemutaran & antrian

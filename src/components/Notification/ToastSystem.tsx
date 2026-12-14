@@ -83,12 +83,12 @@ const TYPE_CONFIG = {
     color:  "#FBBF24",
   },
   info: {
-    bg:     "rgba(124,58,237,0.1)",
-    border: "rgba(124,58,237,0.3)",
-    bar:    "var(--accent, #7C3AED)",
+    bg:     "color-mix(in srgb, var(--accent) 10%, transparent)",
+    border: "color-mix(in srgb, var(--accent) 30%, transparent)",
+    bar:    "var(--accent)",
     icon:   "i",
-    iconBg: "var(--accent, #7C3AED)",
-    color:  "var(--accent-light, #a78bfa)",
+    iconBg: "var(--accent)",
+    color:  "var(--accent-light)",
   },
 };
 
@@ -223,7 +223,7 @@ export default function ToastContainer() {
   return (
     <div style={{
       position: "fixed",
-      bottom: 140, right: 18,
+      bottom: "calc(var(--dock-height) + 14px)", right: 18,
       zIndex: 9999,
       display: "flex", flexDirection: "column", gap: 7,
       pointerEvents: "none",

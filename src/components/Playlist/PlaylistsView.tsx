@@ -11,8 +11,8 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
 import { useLibraryStore, usePlayerStore, useSettingsStore } from "../../store";
 import {
-  getDb, createPlaylist, getPlaylistSongs, getPlaylists,
-  removeFromPlaylist, deletePlaylist, reorderPlaylistSongs,
+  getDb, createPlaylist, getPlaylistSongs, getPlaylists, setPlaylistCover,
+  removeFromPlaylist, deletePlaylist, reorderPlaylistSongs, renamePlaylist,
   addToPlaylist,
 } from "../../lib/db";
 import type { Song } from "../../lib/db";
@@ -20,15 +20,18 @@ import CoverArt from "../CoverArt";
 import { toastInfo, toastSuccess } from "../Notification/ToastSystem";
 import { BulkActionBar, ConfirmDeleteModal } from "../SongContextMenu";
 import { deleteSongs } from "../../lib/db";
+import PlayActions from "../PlayActions";
+import { EmptyState, PageIcons } from "../ui/Page";
+import CoverMosaic from "../ui/CoverMosaic";
+import EditableCover from "../ui/EditableCover";
 
 interface Props {
-  onPlay:    (song: Song) => void;
-  onPlayAll: (songs: Song[]) => void;
+  onPlayList: (songs: Song[], startIndex: number, contextName: string) => void;
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
-export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
+export default function PlaylistsView({ onPlayList }: Props) {
   const { playlists, setPlaylists } = useLibraryStore();
   const { setSongs } = useLibraryStore() as any;
   const { lastPlaylistId, setLastPlaylistId } = useSettingsStore();
@@ -38,6 +41,7 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
   const [creating, setCreating]     = useState(false);
   const [confirmDeletePl, setConfirmDeletePl] = useState<number | null>(null);
   const [isSaving, setIsSaving]     = useState(false);
+  const [renaming, setRenaming]     = useState<string | null>(null);
 
   // [NEW] Selection mode — explicit toggle, bukan otomatis
   const [selectionMode, setSelectionMode] = useState(false);
@@ -144,6 +148,15 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
     setNewName(""); setCreating(false);
   }, [newName]);
 
+  const commitRename = useCallback(async () => {
+    const name = renaming?.trim();
+    setRenaming(null);
+    if (!name || selected === null) return;
+    const db = await getDb();
+    await renamePlaylist(db, selected, name);
+    setPlaylists(await getPlaylists(db));
+  }, [renaming, selected, setPlaylists]);
+
   const handleRemoveSong = useCallback(async (songId: number) => {
     if (selected === null) return;
     const db = await getDb();
@@ -212,25 +225,28 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
   }, [selected]);
 
   const selectedPlaylist = playlists.find((p: any) => p.id === selected);
+
+  const plName: string = selectedPlaylist?.name ?? "Playlist";
   const totalMin = Math.round(songs.reduce((a, s) => a + (s.duration || 0), 0) / 60);
+  const totalText = totalMin >= 60 ? `${Math.floor(totalMin / 60)} jam ${totalMin % 60} menit` : `${totalMin} menit`;
+  const createdText = (selectedPlaylist as any)?.created_at
+    ? new Date(String((selectedPlaylist as any).created_at).replace(" ", "T") + "Z").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })
+    : "";
   const ghostSong = dragIdx !== null ? songs[dragIdx] : null;
 
+  const currentId = usePlayerStore(st => st.currentSong?.id);
+
   return (
-    <div style={{ display: "flex", gap: 18, height: "100%", position: "relative" }}>
+    <div className="split" style={{ position: "relative" }}>
 
       {/* Ghost drag */}
       {ghostPos && ghostSong && (
-        <div style={{
+        <div className="menu" style={{
           position: "fixed", left: ghostPos.x - 16, top: ghostPos.y - 18,
-          pointerEvents: "none", zIndex: 9999,
-          background: "var(--bg-overlay)",
-          border: "1px solid var(--accent-border, rgba(124,58,237,0.5))",
-          borderRadius: "var(--radius-md, 8px)", padding: "5px 13px",
-          fontSize: 12, color: "var(--accent-light, #c4b5fd)",
-          boxShadow: "0 8px 32px rgba(0,0,0,0.7)",
-          maxWidth: 260, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
+          pointerEvents: "none", zIndex: 9999, padding: "6px 12px",
+          fontSize: 13, fontWeight: 600, maxWidth: 260, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
         }}>
-          ⠿ {ghostSong.title}
+          {ghostSong.title}
         </div>
       )}
 
@@ -244,218 +260,129 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
         />
       )}
 
-      {/* ── Left: Playlist list ── */}
-      <div style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)" }}>Playlists</h3>
-          <button onClick={() => setCreating(true)} style={{
-            width: 26, height: 26, borderRadius: "var(--radius-md, 8px)", fontSize: 14,
-            background: "var(--accent-dim, rgba(124,58,237,0.18))",
-            border: "1px solid var(--accent-border, rgba(124,58,237,0.4))",
-            color: "var(--accent-light, #a78bfa)", cursor: "pointer",
-            display: "flex", alignItems: "center", justifyContent: "center",
-          }}>+</button>
+      {/* ── Kiri: daftar playlist ── */}
+      <aside className="split-side">
+        <div className="split-side-head">
+          <span className="section-label">{playlists.length} playlist</span>
+          <button className="btn is-sm" onClick={() => setCreating(true)}>{PageIcons.plus(13)} Baru</button>
         </div>
 
-        {/* New playlist input */}
         {creating && (
-          <div style={{ marginBottom: 10, display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6 }}>
             <input
+              className="input" style={{ flex: 1, minWidth: 0 }}
               autoFocus value={newName}
               onChange={e => setNewName(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") handleCreate(); if (e.key === "Escape") { setCreating(false); setNewName(""); } }}
-              placeholder="Playlist name…"
-              style={{
-                flex: 1, padding: "6px 10px",
-                background: "var(--bg-muted)", border: "1px solid var(--accent-border, rgba(124,58,237,0.4))",
-                borderRadius: "var(--radius-sm, 6px)", color: "var(--text-primary)",
-                fontSize: 12, fontFamily: "inherit", outline: "none",
-              }}
+              placeholder="Nama playlist"
+              aria-label="Nama playlist"
             />
-            <button onClick={handleCreate} style={{
-              padding: "6px 10px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-              background: "var(--accent-dim, rgba(124,58,237,0.3))",
-              border: "1px solid var(--accent-border, rgba(124,58,237,0.4))",
-              color: "var(--accent-light, #a78bfa)", cursor: "pointer", fontFamily: "inherit",
-            }}>OK</button>
+            <button className="btn is-primary" onClick={handleCreate} disabled={!newName.trim()}>Buat</button>
           </div>
         )}
 
-        <div style={{ flex: 1, overflowY: "auto" }}>
-          {playlists.length === 0 ? (
-            <p style={{ fontSize: 12, color: "var(--text-faint)" }}>No playlists yet. Create one above.</p>
-          ) : (
-            playlists.map((pl: any) => (
-              <div key={pl.id} onClick={() => handleSelect(pl.id)} style={{
-                display: "flex", alignItems: "center", gap: 9,
-                padding: "9px 10px", borderRadius: "var(--radius-md, 8px)", marginBottom: 3,
-                background: selected === pl.id ? "var(--accent-dim, rgba(124,58,237,0.15))" : "transparent",
-                border: selected === pl.id ? "1px solid var(--accent-border, rgba(124,58,237,0.25))" : "1px solid transparent",
-                cursor: "pointer", transition: "all 0.1s", position: "relative",
-              }}
-                onMouseEnter={e => {
-                  if (selected !== pl.id) (e.currentTarget as HTMLElement).style.background = "rgba(255,255,255,0.04)";
-                  const btn = (e.currentTarget as HTMLElement).querySelector(".pl-del") as HTMLElement;
-                  if (btn) btn.style.opacity = "1";
-                }}
-                onMouseLeave={e => {
-                  if (selected !== pl.id) (e.currentTarget as HTMLElement).style.background = "transparent";
-                  const btn = (e.currentTarget as HTMLElement).querySelector(".pl-del") as HTMLElement;
-                  if (btn) btn.style.opacity = "0";
-                }}
+        {playlists.length === 0 ? (
+          null
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            {playlists.map((pl: any) => (
+              <div key={pl.id} className={`side-item${selected === pl.id ? " is-on" : ""}`} role="button" tabIndex={0}
+                onClick={() => handleSelect(pl.id)}
+                onKeyDown={e => { if (e.key === "Enter") handleSelect(pl.id); }}
               >
-                <div style={{
-                  width: 34, height: 34, borderRadius: "var(--radius-md, 8px)", flexShrink: 0,
-                  background: "linear-gradient(135deg, var(--accent, #7C3AED), #EC4899)",
-                  display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15,
-                }}>♫</div>
-                <div style={{ overflow: "hidden", flex: 1 }}>
-                  <div style={{ fontWeight: 500, fontSize: 13, color: selected === pl.id ? "var(--accent-light, #a78bfa)" : "var(--text-primary)" }}>
-                    {pl.name}
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{pl.count} tracks</div>
-                </div>
-                <button className="pl-del" onClick={e => { e.stopPropagation(); setConfirmDeletePl(pl.id); }} style={{
-                  width: 20, height: 20, borderRadius: 4, fontSize: 11,
-                  background: "rgba(239,68,68,0.15)", border: "none",
-                  color: "#f87171", cursor: "pointer", opacity: 0, transition: "opacity 0.15s", flexShrink: 0,
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                }}>✕</button>
+                <span className="list-row-icon" style={{ width: 38, height: 38 }}>
+                  {pl.cover_image
+                    ? <img src={pl.cover_image} alt="" width={38} height={38} style={{ objectFit: "cover", display: "block" }} />
+                    : pl.cover_song_id
+                      ? <CoverArt id={pl.cover_song_id} hasCover size={38} style={{ borderRadius: 0 }} />
+                      : PageIcons.list(16)}
+                </span>
+                <span className="side-item-text">
+                  <span className="side-item-title">{pl.name}</span>
+                  <span className="side-item-sub">{pl.count} lagu</span>
+                </span>
+                <button className="track-icon-btn is-danger" title="Hapus playlist" aria-label={`Hapus playlist ${pl.name}`}
+                  onClick={e => { e.stopPropagation(); setConfirmDeletePl(pl.id); }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /></svg>
+                </button>
               </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Divider */}
-      <div style={{ width: 1, background: "var(--border-subtle)", flexShrink: 0 }} />
+            ))}
+          </div>
+        )}
+      </aside>
 
       {/* ── Right: Playlist songs ── */}
-      <div style={{ flex: 1, overflow: "auto" }}>
+      <section className="split-main">
         {!selected ? (
-          <div style={{
-            display: "flex", flexDirection: "column",
-            alignItems: "center", justifyContent: "center",
-            height: "100%", gap: 8, color: "var(--text-faint)",
-          }}>
-            <div style={{ fontSize: 32, opacity: 0.25 }}>♫</div>
-            <p style={{ fontSize: 13, color: "var(--text-muted)" }}>Select a playlist to view tracks</p>
-          </div>
+          <EmptyState icon={PageIcons.list(36)} title={playlists.length ? "Pilih sebuah playlist" : "Buat playlist pertama Anda"}>
+            {playlists.length
+              ? "Isi playlist akan tampil di sini. Klik lagu untuk memutar seluruh playlist dari lagu itu."
+              : "Pilih Baru di kiri, lalu tambahkan lagu lewat klik kanan di Pustaka → Tambah ke playlist."}
+          </EmptyState>
         ) : (
           <>
-            {/* Playlist header */}
-            <div style={{
-              display: "flex", alignItems: "center", gap: 14, marginBottom: 12,
-              padding: "13px 15px",
-              background: "var(--accent-dim, rgba(124,58,237,0.07))",
-              border: "1px solid var(--accent-border, rgba(124,58,237,0.15))",
-              borderRadius: "var(--radius-lg, 12px)",
-            }}>
-              <div style={{
-                width: 50, height: 50, borderRadius: "var(--radius-lg, 12px)", flexShrink: 0,
-                background: "linear-gradient(135deg, var(--accent, #7C3AED), #EC4899)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 22, boxShadow: "0 4px 14px rgba(124,58,237,0.3)",
-              }}>♫</div>
-              <div style={{ flex: 1 }}>
-                <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)" }}>
-                  {selectedPlaylist?.name}
-                </h3>
-                <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                  {songs.length} tracks · {totalMin} min
-                  {isSaving && (
-                    <span style={{ marginLeft: 8, color: "var(--accent-light, #a78bfa)", fontSize: 11 }}>
-                      · saving…
-                    </span>
-                  )}
-                </p>
-              </div>
-              {songs.length > 0 && (
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <span style={{ fontSize: 10, color: "var(--text-faint)" }}>⠿ drag to reorder</span>
-
-                  {/* [NEW] Tombol Select — hanya tampil saat belum di selection mode */}
-                  {!selectionMode ? (
-                    <button
-                      onClick={enterSelectionMode}
-                      title="Masuk mode pilih"
-                      style={{
-                        padding: "6px 13px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                        background: "transparent",
-                        border: "1px solid var(--border-medium)",
-                        color: "var(--text-muted)", cursor: "pointer", fontFamily: "inherit",
-                        display: "flex", alignItems: "center", gap: 5,
-                      }}
-                      onMouseEnter={e => {
-                        e.currentTarget.style.borderColor = "var(--accent-border, rgba(124,58,237,0.4))";
-                        e.currentTarget.style.color = "var(--accent-light, #a78bfa)";
-                      }}
-                      onMouseLeave={e => {
-                        e.currentTarget.style.borderColor = "var(--border-medium)";
-                        e.currentTarget.style.color = "var(--text-muted)";
-                      }}
-                    >
-                      <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-                        <rect x="1" y="1" width="6" height="6" rx="1"/>
-                        <path d="M9 3h6M9 8h6M3 11h12"/>
-                      </svg>
-                      Pilih
-                    </button>
+            <div className="detail-hero">
+              <EditableCover
+                label="playlist"
+                custom={selectedPlaylist?.cover_image ?? null}
+                onSave={async dataUrl => {
+                  if (selected == null) return;
+                  const db = await getDb();
+                  await setPlaylistCover(db, selected, dataUrl);
+                  setPlaylists(await getPlaylists(db));
+                }}
+              >
+                <CoverMosaic songs={songs} fallback={PageIcons.list(44)} />
+              </EditableCover>
+              <div className="detail-text">
+                <span className="detail-kicker">Playlist</span>
+                {renaming !== null ? (
+                  <input className="detail-title-input" autoFocus value={renaming} aria-label="Nama playlist"
+                    onChange={e => setRenaming(e.target.value)}
+                    onBlur={commitRename}
+                    onKeyDown={e => { if (e.key === "Enter") commitRename(); if (e.key === "Escape") setRenaming(null); }} />
+                ) : (
+                  <h2 className="detail-title is-editable" title="Klik untuk mengubah nama"
+                    onClick={() => setRenaming(selectedPlaylist?.name ?? "")}>{selectedPlaylist?.name}</h2>
+                )}
+                <span className="detail-meta">
+                  {songs.length} lagu{songs.length > 0 && ` · ${totalText}`}{createdText && ` · dibuat ${createdText}`}
+                  {isSaving && <span style={{ color: "var(--text-muted)" }}> · menyimpan…</span>}
+                </span>
+                <div className="detail-actions">
+                  {songs.length > 0 && <PlayActions songs={songs} contextName={plName} onPlay={onPlayList} />}
+                  {songs.length > 0 && (!selectionMode ? (
+                    <button className="btn" onClick={enterSelectionMode}>Pilih</button>
                   ) : (
-                    <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                      <button onClick={() => setSelectedSongIds(new Set(songs.map(s => s.id)))} style={{
-                        padding: "5px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-                        border: "1px solid var(--accent-border, rgba(124,58,237,0.35))",
-                        background: "var(--accent-dim, rgba(124,58,237,0.1))",
-                        color: "var(--accent-light, #a78bfa)", cursor: "pointer", fontFamily: "inherit",
-                      }}>
-                        Semua
-                      </button>
-                      <button onClick={exitSelectionMode} style={{
-                        padding: "5px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-                        border: "1px solid var(--border)", background: "transparent",
-                        color: "var(--text-muted)", cursor: "pointer", fontFamily: "inherit",
-                      }}>
-                        ✕ Selesai
-                      </button>
-                    </div>
+                    <>
+                      <button className="btn" onClick={() => setSelectedSongIds(new Set(songs.map(s => s.id)))}>Pilih semua</button>
+                      <button className="btn is-primary" onClick={exitSelectionMode}>Selesai memilih</button>
+                    </>
+                  ))}
+                  {!selectionMode && (
+                    <>
+                      <button className="btn is-ghost" onClick={() => setRenaming(selectedPlaylist?.name ?? "")}>Ubah nama</button>
+                      <button className="btn is-ghost is-danger-text" onClick={() => selected != null && setConfirmDeletePl(selected)}>Hapus playlist</button>
+                    </>
                   )}
-
-                  <button onClick={() => onPlayAll(songs)} style={{
-                    padding: "8px 17px", borderRadius: "var(--radius-md, 8px)",
-                    background: "linear-gradient(135deg, var(--accent, #7C3AED), #EC4899)",
-                    border: "none", color: "white", cursor: "pointer",
-                    fontFamily: "inherit", fontWeight: 600, fontSize: 12,
-                    boxShadow: "0 4px 12px rgba(124,58,237,0.35)", flexShrink: 0,
-                  }}>
-                    Play all
-                  </button>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* [NEW] Hint saat selection mode aktif */}
             {selectionMode && selectedSongIds.size === 0 && (
-              <div style={{
-                padding: "7px 12px", marginBottom: 8,
-                background: "var(--accent-dim, rgba(124,58,237,0.08))",
-                border: "1px solid var(--accent-border, rgba(124,58,237,0.2))",
-                borderRadius: "var(--radius-md, 8px)",
-                fontSize: 12, color: "var(--accent-light, #a78bfa)",
-              }}>
-                Klik lagu untuk memilih · Shift+klik untuk range
-              </div>
+              <p className="count-note">Klik lagu untuk memilih. Shift+klik untuk memilih rentang.</p>
             )}
 
             {/* Bulk action bar — hanya muncul saat ada yang dipilih */}
             {selectionMode && selectedSongIds.size > 0 && (
-              <div style={{ marginBottom: 10 }}>
+              <div>
                 <BulkActionBar
                   count={selectedSongIds.size}
                   playlists={playlists ?? []}
                   onPlayNow={() => {
                     const ss = selectedSongs;
-                    if (ss[0]) { onPlayAll(songs); setTimeout(() => onPlay(ss[0]), 50); }
+                    if (ss[0]) onPlayList(songs, songs.findIndex(x => x.id === ss[0].id), plName);
                   }}
                   onPlayNext={() => handlePlayNext(selectedSongs)}
                   onAddToQueue={() => handleAddToQueue(selectedSongs)}
@@ -467,11 +394,11 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
             )}
 
             {songs.length === 0 ? (
-              <p style={{ fontSize: 12, color: "var(--text-faint)", padding: "18px 6px" }}>
-                No tracks yet. Right-click a track in Library → Add to Playlist.
-              </p>
+              <EmptyState title="Playlist ini masih kosong">
+                Klik kanan lagu di Pustaka, lalu pilih Tambah ke playlist.
+              </EmptyState>
             ) : (
-              <div>
+              <div className="track-list">
                 {songs.map((song, i) => (
                   <div key={song.id}
                     ref={el => { rowRefs.current[i] = el; }}
@@ -482,7 +409,7 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
                       opacity: dragIdx === i ? 0.25 : 1,
                       transition: dragIdx === null ? "opacity 0.15s" : "none",
                       borderTop: dragOverIdx === i && dragIdx !== i
-                        ? "2px solid var(--accent-light, rgba(124,58,237,0.6))"
+                        ? "2px solid var(--accent-light, color-mix(in srgb, var(--accent) 60%, transparent))"
                         : "2px solid transparent",
                     }}
                   >
@@ -490,6 +417,7 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
                       song={song} index={i}
                       isDragging={dragIdx === i}
                       isSelected={selectedSongIds.has(song.id)}
+                      isCurrent={song.id === currentId}
                       selectionMode={selectionMode}
                       onPlay={() => {
                         if (selectionMode) {
@@ -501,8 +429,7 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
                           });
                           lastSelIdx.current = i;
                         } else {
-                          onPlayAll(songs);
-                          setTimeout(() => onPlay(song), 50);
+                          onPlayList(songs, i, plName);
                         }
                       }}
                       onRemove={() => handleRemoveSong(song.id)}
@@ -513,53 +440,26 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
                 ))}
                 <div ref={el => { rowRefs.current[songs.length] = el; }} style={{
                   height: 10,
-                  borderTop: dragOverIdx === songs.length ? "2px solid var(--accent-light, rgba(124,58,237,0.6))" : "2px solid transparent",
+                  borderTop: dragOverIdx === songs.length ? "2px solid var(--accent-light, color-mix(in srgb, var(--accent) 60%, transparent))" : "2px solid transparent",
                 }} />
               </div>
             )}
           </>
         )}
-      </div>
+      </section>
 
       {/* ── Confirm delete playlist ── */}
       {confirmDeletePl !== null && (
-        <div style={{
-          position: "fixed", inset: 0, zIndex: 300,
-          background: "rgba(0,0,0,0.65)", backdropFilter: "blur(4px)",
-          display: "flex", alignItems: "center", justifyContent: "center",
-        }}
-          onClick={() => setConfirmDeletePl(null)}
-        >
-          <div style={{
-            background: "var(--bg-overlay)", border: "1px solid var(--border-medium)",
-            borderRadius: "var(--radius-xl, 16px)", padding: "24px 28px",
-            maxWidth: 340, textAlign: "center",
-            boxShadow: "0 16px 48px rgba(0,0,0,0.8)",
-          }}
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: "var(--text-primary)" }}>
-              Delete playlist?
-            </h3>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 5, lineHeight: 1.6 }}>
-              Playlist <strong style={{ color: "var(--text-primary)" }}>
-                {playlists.find((p: any) => p.id === confirmDeletePl)?.name}
-              </strong> will be deleted.
-            </p>
-            <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 20 }}>
-              Tracks won't be removed from your library.
-            </p>
-            <div style={{ display: "flex", gap: 9, justifyContent: "center" }}>
-              <button onClick={() => setConfirmDeletePl(null)} style={{
-                padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13,
-                background: "transparent", border: "1px solid var(--border-medium)",
-                color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit",
-              }}>Cancel</button>
-              <button onClick={() => handleDeletePlaylist(confirmDeletePl)} style={{
-                padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13,
-                background: "var(--danger-dim, rgba(239,68,68,0.2))", border: "1px solid rgba(239,68,68,0.5)",
-                color: "#f87171", cursor: "pointer", fontFamily: "inherit", fontWeight: 600,
-              }}>Delete</button>
+        <div className="modal-backdrop" style={{ zIndex: 300 }} onClick={() => setConfirmDeletePl(null)}>
+          <div className="modal" role="alertdialog" aria-modal="true" style={{ width: "min(420px, 100%)" }} onClick={e => e.stopPropagation()}>
+            <div className="modal-head"><div className="modal-title">Hapus playlist?</div></div>
+            <div className="modal-body" style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+              <p>Playlist <strong style={{ color: "var(--text-primary)" }}>{playlists.find((p: any) => p.id === confirmDeletePl)?.name}</strong> akan dihapus.</p>
+              <p style={{ marginTop: 6, fontSize: 13, color: "var(--text-muted)" }}>Lagu di dalamnya tetap ada di pustaka.</p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn is-ghost" onClick={() => setConfirmDeletePl(null)}>Batal</button>
+              <button className="btn is-danger" onClick={() => handleDeletePlaylist(confirmDeletePl)}>Hapus playlist</button>
             </div>
           </div>
         </div>
@@ -569,131 +469,49 @@ export default function PlaylistsView({ onPlay, onPlayAll }: Props) {
 }
 
 // ── Song row ───────────────────────────────────────────────────────────────────
-function SongRow({ song, index, isDragging, isSelected, selectionMode, onPlay, onRemove, onToggleSelect, onDragHandlePointerDown }: {
-  song: Song; index: number; isDragging: boolean; isSelected: boolean;
-  selectionMode: boolean;
+function SongRow({ song, index, isDragging, isSelected, isCurrent, selectionMode, onPlay, onRemove, onToggleSelect, onDragHandlePointerDown }: {
+  song: Song; index: number; isDragging: boolean; isSelected: boolean; isCurrent?: boolean; selectionMode: boolean;
   onPlay: () => void; onRemove: () => void;
   onToggleSelect: (e: React.MouseEvent) => void;
   onDragHandlePointerDown: (e: React.PointerEvent) => void;
 }) {
-  const [hovered, setHovered] = useState(false);
-
-  // Checkbox visible: hanya saat selection mode aktif dan (hover ATAU sudah dipilih)
-  const showCheckbox = selectionMode && (hovered || isSelected);
-
   return (
     <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      style={{
-        display: "flex", gap: 9, padding: "7px 8px",
-        borderRadius: "var(--radius-md, 8px)", alignItems: "center", marginBottom: 2,
-        background: isSelected
-          ? "rgba(124,58,237,0.15)"
-          : hovered ? "rgba(255,255,255,0.04)" : "transparent",
-        border: isSelected ? "1px solid rgba(124,58,237,0.3)" : "1px solid transparent",
-        transition: "background 0.1s",
-        userSelect: "none",
-        cursor: selectionMode ? "pointer" : "default",
-      }}
+      className={`track-row${isSelected ? " is-selected" : ""}${isCurrent ? " is-current" : ""}`}
+      style={{ userSelect: "none", paddingLeft: 4 }}
+      onClick={onPlay}
     >
-      {/* Drag handle — ONLY this triggers drag, HANYA muncul saat hover dan NOT selection mode */}
-      <span
-        onPointerDown={e => {
-          if (selectionMode) return; // di selection mode, drag disable
-          onDragHandlePointerDown(e);
-        }}
-        title={selectionMode ? "" : "Drag to reorder"}
-        style={{
-          color: !selectionMode && (hovered || isDragging) ? "var(--accent-light, #7C3AED)" : "transparent",
-          fontSize: 14, flexShrink: 0, padding: "0 2px", transition: "color 0.15s",
-          cursor: selectionMode ? "default" : "grab", touchAction: "none",
-          // Reserve space even when invisible
-          width: 18, display: "inline-flex", alignItems: "center", justifyContent: "center",
-        }}
-      >⠿</span>
-
-      {/* Checkbox — [FIX] hanya muncul saat selection mode aktif */}
-      <div
-        style={{
-          width: 18, height: 18, flexShrink: 0, display: "flex",
-          alignItems: "center", justifyContent: "center",
-          opacity: showCheckbox || isSelected ? 1 : 0,
-          transition: "opacity 0.15s",
-          // Selalu occupy space agar layout tidak shift
-          visibility: (selectionMode) ? "visible" : "hidden",
-        }}
-        onClick={e => {
-          e.stopPropagation();
-          onToggleSelect(e);
-        }}
-      >
-        <input
-          type="checkbox"
-          checked={isSelected}
-          onChange={() => {}} // handled by onClick above
-          onClick={e => {
-            e.stopPropagation();
-            // Trigger toggle manually via parent handler
-          }}
-          style={{ accentColor: "var(--accent)", cursor: "pointer", width: 14, height: 14, pointerEvents: "none" }}
-        />
-      </div>
-
-      {/* Hide checkbox space when not in selection mode */}
-      {!selectionMode && <div style={{ width: 0, overflow: "hidden" }} />}
-
-      <span style={{
-        width: 18, textAlign: "center", fontSize: 11,
-        color: "var(--text-faint)", fontFamily: "monospace", flexShrink: 0,
-        display: selectionMode ? "none" : "inline", // hide number in selection mode
-      }}>
-        {index + 1}
-      </span>
-
-      {/* Cover + info — clicking here plays (or selects in selection mode) */}
-      <div onClick={onPlay} style={{
-        display: "flex", alignItems: "center", gap: 9,
-        flex: 1, overflow: "hidden", cursor: selectionMode ? "pointer" : "pointer",
-      }}>
-        <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={36} />
-        <div style={{ flex: 1, overflow: "hidden" }}>
-          <div style={{
-            fontWeight: 500, fontSize: 13,
-            color: isSelected ? "var(--accent-light, #a78bfa)" : "var(--text-primary)",
-            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-          }}>
-            {song.title}
-          </div>
-          <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-            {song.artist} · {song.album}
-          </div>
-        </div>
-      </div>
-
-      <span style={{
-        fontSize: 11, color: "var(--text-muted)",
-        fontFamily: "monospace", flexShrink: 0,
-      }}>
-        {fmt(song.duration)}
-      </span>
-
-      {/* Remove button — hanya tampil saat hover dan BUKAN selection mode */}
-      {!selectionMode && (
-        <button
-          onClick={e => { e.stopPropagation(); onRemove(); }}
-          style={{
-            padding: "3px 9px", borderRadius: "var(--radius-sm, 5px)", fontSize: 11,
-            background: "var(--danger-dim, rgba(239,68,68,0.1))",
-            border: "1px solid transparent",
-            color: "#f87171", cursor: "pointer",
-            opacity: hovered ? 1 : 0, transition: "opacity 0.15s",
-            fontFamily: "inherit", flexShrink: 0,
-          }}
+      {selectionMode ? (
+        <input type="checkbox" checked={isSelected} readOnly
+          onClick={e => { e.stopPropagation(); onToggleSelect(e); }}
+          style={{ accentColor: "var(--accent)", cursor: "pointer", width: 15, height: 15, margin: "0 5px", flexShrink: 0 }} />
+      ) : (
+        <span
+          className="track-drag"
+          onPointerDown={e => { e.stopPropagation(); onDragHandlePointerDown(e); }}
+          onClick={e => e.stopPropagation()}
+          title="Seret untuk mengubah urutan"
+          aria-label="Seret untuk mengubah urutan"
+          style={{ color: isDragging ? "var(--text-primary)" : undefined }}
         >
-          Remove
-        </button>
+          <svg width="12" height="14" viewBox="0 0 12 16" fill="currentColor" aria-hidden><circle cx="3" cy="3" r="1.4"/><circle cx="9" cy="3" r="1.4"/><circle cx="3" cy="8" r="1.4"/><circle cx="9" cy="8" r="1.4"/><circle cx="3" cy="13" r="1.4"/><circle cx="9" cy="13" r="1.4"/></svg>
+        </span>
       )}
+      <span className="track-num">{index + 1}</span>
+      <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={38} />
+      <div className="track-text">
+        <span className="track-title">{song.title}</span>
+        <span className="track-sub">{[song.artist, song.album].filter(Boolean).join(" · ")}</span>
+      </div>
+      {!selectionMode && (
+        <div className="track-actions">
+          <button className="track-icon-btn is-danger" title="Keluarkan dari playlist" aria-label="Keluarkan dari playlist"
+            onClick={e => { e.stopPropagation(); onRemove(); }}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><line x1="5" y1="12" x2="19" y2="12" /></svg>
+          </button>
+        </div>
+      )}
+      <span className="track-meta">{fmt(song.duration)}</span>
     </div>
   );
 }

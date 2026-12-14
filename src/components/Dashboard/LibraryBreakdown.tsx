@@ -2,7 +2,7 @@
  * LibraryBreakdown — top artists, albums, and format mix from library metadata.
  */
 
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import type { Song } from "../../lib/db";
 import type { Lang } from "../../lib/i18n";
 
@@ -159,14 +159,14 @@ function BarList({
             onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
           >
             <div style={{
-              fontSize: 12, fontWeight: 600, color: "var(--text-primary)",
+              fontSize: 13, fontWeight: 600, color: "var(--text-primary)",
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-              marginBottom: 2,
+              marginBottom: 1,
             }}>
               {item.name}
             </div>
             <div style={{
-              fontSize: 10, color: "var(--text-muted)", marginBottom: 6,
+              fontSize: 12, color: "var(--text-muted)", marginBottom: 6,
               overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
               minHeight: 14,
             }}>
@@ -174,19 +174,18 @@ function BarList({
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <div style={{
-                flex: 1, height: 5, borderRadius: 999, background: "var(--bg-muted)",
+                flex: 1, height: 4, borderRadius: 999, background: "var(--bg-muted)",
                 overflow: "hidden",
               }}>
                 <div style={{
                   width: `${widthPct}%`, height: "100%", borderRadius: 999,
-                  background: "linear-gradient(90deg, var(--accent), #EC4899)",
-                  boxShadow: widthPct > 0 ? "0 0 8px rgba(124,58,237,0.35)" : "none",
+                  background: "var(--accent-light)",
                   transition: "width 0.3s ease",
                 }} />
               </div>
               <span style={{
-                fontSize: 10, color: "var(--text-muted)", flexShrink: 0,
-                fontFamily: "'Space Mono', monospace", minWidth: 52, textAlign: "right",
+                fontSize: 12, color: "var(--text-muted)", flexShrink: 0,
+                minWidth: 52, textAlign: "right",
               }}>
                 {item.plays > 0 ? playsLabel(item.plays) : ""}
               </span>
@@ -209,8 +208,8 @@ function ColumnHeader({ title, onSeeAll, seeAllLabel }: {
       margin: "0 0 12px", paddingBottom: 8, borderBottom: "1px solid var(--border-subtle)",
     }}>
       <p style={{
-        fontSize: 11, fontWeight: 700, color: "var(--text-secondary)",
-        margin: 0, letterSpacing: "0.02em",
+        fontSize: 13, fontWeight: 600, color: "var(--text-secondary)",
+        margin: 0,
       }}>
         {title}
       </p>
@@ -219,7 +218,7 @@ function ColumnHeader({ title, onSeeAll, seeAllLabel }: {
           type="button"
           onClick={onSeeAll}
           style={{
-            fontSize: 10, fontWeight: 600, color: "var(--accent-light)",
+            fontSize: 12, fontWeight: 600, color: "var(--accent-light)",
             background: "transparent", border: "none", cursor: "pointer",
             padding: "2px 4px", fontFamily: "inherit", flexShrink: 0,
           }}
@@ -265,10 +264,7 @@ export default function LibraryBreakdown({
   }, [songs]);
 
   return (
-    <div style={{
-      background: "var(--bg-overlay)", border: "1px solid var(--border)",
-      borderRadius: "var(--radius-lg)", padding: "16px 18px",
-    }}>
+    <div>
       <div style={{
         display: "grid",
         gridTemplateColumns: "minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.9fr)",
@@ -318,28 +314,24 @@ export default function LibraryBreakdown({
 
         <div>
           <ColumnHeader title={t.formatMix} />
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-            {data.formats.map(f => (
-              <div
-                key={f.format}
-                style={{
-                  padding: "10px 12px", borderRadius: "var(--radius-md)",
-                  background: "var(--bg-muted)", border: "1px solid var(--border-subtle)",
-                }}
-              >
-                <div style={{
-                  fontWeight: 700, fontSize: 15, color: "var(--accent-light)",
-                  fontFamily: "'Space Mono', monospace", lineHeight: 1,
-                }}>
-                  {f.pct}%
-                </div>
-                <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text-secondary)", marginTop: 6 }}>
-                  {f.format}
-                </div>
-                <div style={{ fontSize: 10, color: "var(--text-faint)", marginTop: 2 }}>
-                  {lang === "id" ? `${f.count} lagu` : `${f.count} tracks`}
-                </div>
-              </div>
+          {/* Satu batang bertumpuk + legenda, bukan kotak per format */}
+          <div style={{ display: "flex", height: 10, borderRadius: 5, overflow: "hidden", gap: 2, marginBottom: 12 }}>
+            {data.formats.map((f, i) => (
+              <div key={f.format} title={`${f.format} ${f.pct}%`} style={{
+                flex: `${Math.max(f.pct, 1)} 0 0`,
+                background: `color-mix(in srgb, var(--accent-light) ${Math.max(25, 100 - i * 22)}%, var(--bg-muted))`,
+              }} />
+            ))}
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", columnGap: 10, rowGap: 7, fontSize: 13 }}>
+            {data.formats.map((f, i) => (
+              <Fragment key={f.format}>
+                <span style={{ width: 10, height: 10, borderRadius: 3, alignSelf: "center", background: `color-mix(in srgb, var(--accent-light) ${Math.max(25, 100 - i * 22)}%, var(--bg-muted))` }} />
+                <span style={{ color: "var(--text-secondary)" }}>
+                  {f.format} <span style={{ color: "var(--text-faint)" }}>{lang === "id" ? `${f.count} lagu` : `${f.count} tracks`}</span>
+                </span>
+                <span style={{ color: "var(--text-primary)", fontWeight: 600, textAlign: "right" }}>{f.pct}%</span>
+              </Fragment>
             ))}
           </div>
         </div>

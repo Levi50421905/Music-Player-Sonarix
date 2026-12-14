@@ -72,7 +72,7 @@ export default function BookmarkPopover({ songId, currentTime, onClose }: Props)
               onClick={() => { audioEngine.seek(bm.time); onClose(); }}
               style={{
                 flex: 1, textAlign: "left", background: "none", border: "none",
-                cursor: "pointer", fontFamily: "'Space Mono', monospace", fontSize: 11,
+                cursor: "pointer", fontFamily: "var(--font-data)", fontSize: 11,
                 color: "var(--accent-light)",
               }}
             >

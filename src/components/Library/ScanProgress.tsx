@@ -43,7 +43,7 @@ export default function ScanProgress() {
   return (
     <div style={{
       position: "fixed",
-      bottom: 100, left: 20,
+      bottom: "calc(var(--dock-height) + 14px)", left: 20,
       zIndex: 200,
       background: "var(--bg-overlay)",
       border: `1px solid color-mix(in srgb, ${cfg.color} 27%, transparent)`,
@@ -91,7 +91,7 @@ export default function ScanProgress() {
             borderRadius: "var(--radius-sm)",
             padding: "2px 7px",
             fontSize: 11, color: "var(--accent-light)",
-            fontFamily: "'Space Mono', monospace", fontWeight: 700,
+            fontFamily: "var(--font-data)", fontWeight: 700,
           }}>
             {pct}%
           </div>
@@ -121,7 +121,7 @@ export default function ScanProgress() {
         <p style={{
           fontSize: 10, color: "var(--text-muted)",
           whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-          fontFamily: "'Space Mono', monospace",
+          fontFamily: "var(--font-data)",
         }}>
           {scanProgress.currentFile}
         </p>

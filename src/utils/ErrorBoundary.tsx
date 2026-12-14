@@ -51,7 +51,7 @@ export class ErrorBoundary extends Component<Props, State> {
         display: "flex", flexDirection: "column",
         alignItems: "center", justifyContent: "center",
         height: "100%", padding: 40, textAlign: "center",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-body)",
         color: "#e2e8f0",
       }}>
         <div style={{ fontSize: 40, marginBottom: 16 }}>⚠️</div>
@@ -67,8 +67,8 @@ export class ErrorBoundary extends Component<Props, State> {
             onClick={this.reset}
             style={{
               padding: "8px 18px", borderRadius: 8, fontSize: 12,
-              background: "rgba(124,58,237,0.2)", border: "1px solid #7C3AED",
-              color: "#a78bfa", cursor: "pointer", fontFamily: "inherit",
+              background: "color-mix(in srgb, var(--accent) 20%, transparent)", border: "1px solid #7C3AED",
+              color: "var(--accent-light)", cursor: "pointer", fontFamily: "inherit",
             }}
           >
             🔄 Coba Lagi

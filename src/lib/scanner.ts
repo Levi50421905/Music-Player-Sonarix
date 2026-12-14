@@ -11,9 +11,12 @@ import { getDb, upsertSong, markSongDuplicate, type Song } from "./db";
 import { META_READ_BYTES }         from "./coverArt";
 import { pickLocalizedTag, type MetadataLangPriority } from "./metadataLang";
 import { fetchCoverArtUrl } from "./albumArtFetch";
+import { averageBitrateKbps } from "./audioQuality";
 
 const AUDIO_EXTENSIONS = new Set([
-  "mp3", "flac", "wav", "ogg", "aac", "m4a", "mp4", "m4b", "alac", "wma", "opus", "ape"
+  // WMA/APE sengaja tidak dimasukkan: webview tidak bisa memutarnya dan
+  // backend (symphonia) tidak punya decoder untuk keduanya.
+  "mp3", "flac", "wav", "ogg", "aac", "m4a", "mp4", "m4b", "alac", "opus"
 ]);
 
 const ALLOWED_IMAGE_MIMES = new Set([
@@ -519,7 +522,12 @@ async function parseFile(
     throw new Error(`Cannot read file: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const resolvedFileSize = fileSize ?? bytes.byteLength;
+  // `bytes` bisa hanya potongan awal file, jadi ukurannya bukan ukuran file.
+  let resolvedFileSize = fileSize ?? null;
+  if (resolvedFileSize == null) {
+    try { resolvedFileSize = (await stat(normalizedPath)).size ?? null; } catch { /* abaikan */ }
+  }
+  if (resolvedFileSize == null) resolvedFileSize = bytes.byteLength;
 
   let meta: Awaited<ReturnType<typeof musicMetadata.parseBlob>>;
   try {
@@ -572,7 +580,11 @@ async function parseFile(
     genre:      common.genre?.[0] ?? "Unknown",
     year:       common.year ?? null,
     duration:   format.duration ?? 0,
-    bitrate:    format.bitrate ? Math.round(format.bitrate / 1000) : 0,
+    // Lossless: rata-rata dari ukuran file. Header hanya terbaca sebagian,
+    // sehingga format.bitrate untuk FLAC bisa keluar ~10 kbps.
+    bitrate:    (format.lossless || ["FLAC", "ALAC", "WAV"].includes(displayFormatResolved))
+                  ? (averageBitrateKbps(resolvedFileSize, format.duration) ?? 0)
+                  : (format.bitrate ? Math.round(format.bitrate / 1000) : (averageBitrateKbps(resolvedFileSize, format.duration) ?? 0)),
     format:     displayFormatResolved,
     cover_art:  coverArt,
     bpm:        common.bpm ?? null,

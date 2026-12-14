@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import { audioEngine } from "../../lib/audioEngine";
+import { audioEngine, getWaveformSourceUrl } from "../../lib/audioEngine";
 
 export type WaveformVariant = "bars" | "mirror" | "line";
 
@@ -25,6 +25,91 @@ interface Props {
 }
 
 const waveformCache = new Map<string, Float32Array>();
+
+// ─── Peaks bersama ────────────────────────────────────────────────────────────
+// Satu decode per file, dipakai dock dan layar penuh sekaligus (dengan jumlah
+// bar berbeda). Fetch dibatalkan bila tidak ada lagi yang menunggu.
+const PEAK_RES = 1024;
+const peaksCache = new Map<string, Float32Array | null>();
+const peaksInflight = new Map<string, { promise: Promise<Float32Array | null>; ctrl: AbortController; users: number }>();
+const WAVEFORM_DELAY_MS = 900;
+
+async function computePeaks(filePath: string, signal: AbortSignal): Promise<Float32Array | null> {
+  const url = await getWaveformSourceUrl(filePath);
+  if (!url || signal.aborted) return null;
+  try {
+    const response = await fetch(url, { signal });
+    if (!response.ok) return null;
+    const buffer = await response.arrayBuffer();
+    if (signal.aborted) return null;
+    const offlineCtx = new OfflineAudioContext(1, 1, 22050);
+    const audioBuffer = await offlineCtx.decodeAudioData(buffer);
+    const data = audioBuffer.getChannelData(0);
+    const seg = Math.max(1, Math.floor(data.length / PEAK_RES));
+    const peaks = new Float32Array(PEAK_RES);
+    for (let i = 0; i < PEAK_RES; i++) {
+      let sum = 0;
+      const start = i * seg;
+      const end = Math.min(data.length, start + seg);
+      for (let j = start; j < end; j += 4) sum += data[j] * data[j];
+      peaks[i] = Math.sqrt(sum / Math.max(1, (end - start) / 4));
+    }
+    return peaks;
+  } catch {
+    return null;
+  }
+}
+
+function acquirePeaks(filePath: string): { promise: Promise<Float32Array | null>; release: () => void } {
+  let entry = peaksInflight.get(filePath);
+  if (!entry) {
+    const ctrl = new AbortController();
+    const promise = computePeaks(filePath, ctrl.signal).then(p => {
+      if (!ctrl.signal.aborted) peaksCache.set(filePath, p);
+      return p;
+    }).finally(() => { if (peaksInflight.get(filePath)?.ctrl === ctrl) peaksInflight.delete(filePath); });
+    entry = { promise, ctrl, users: 0 };
+    peaksInflight.set(filePath, entry);
+  }
+  entry.users++;
+  const e = entry;
+  let released = false;
+  return {
+    promise: e.promise,
+    release: () => {
+      if (released) return;
+      released = true;
+      e.users--;
+      if (e.users <= 0) { e.ctrl.abort(); peaksInflight.delete(filePath); }
+    },
+  };
+}
+
+function peaksToBars(peaks: Float32Array, barCount: number): Float32Array {
+  const bars = new Float32Array(barCount);
+  for (let i = 0; i < barCount; i++) {
+    const a = Math.floor((i / barCount) * peaks.length);
+    const b = Math.max(a + 1, Math.floor(((i + 1) / barCount) * peaks.length));
+    let sum = 0;
+    for (let j = a; j < b; j++) sum += peaks[j] * peaks[j];
+    bars[i] = Math.sqrt(sum / (b - a));
+  }
+  const max = Math.max(...bars, 0.001);
+  for (let i = 0; i < bars.length; i++) bars[i] /= max;
+  return bars;
+}
+
+/** Baca warna CSS (hex atau rgb) jadi "r,g,b" agar bisa dipakai di canvas. */
+function cssVarRgb(name: string, fallback: string): string {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const hex = v.match(/^#([0-9a-f]{6})$/i);
+  if (hex) {
+    const n = parseInt(hex[1], 16);
+    return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`;
+  }
+  const rgb = v.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  return rgb ? `${rgb[1]},${rgb[2]},${rgb[3]}` : fallback;
+}
 
 function generateFallbackWaveform(barCount: number): Float32Array {
   const fake = new Float32Array(barCount);
@@ -54,84 +139,34 @@ export default function WaveformSeekbar({
   const [hoverTime, setHoverTime]   = useState<string | null>(null);
   const isDragging   = useRef(false);
 
-  // Decode waveform
+  // Decode waveform — ditunda sebentar supaya tidak berebut dengan pemuatan
+  // lagu saat next/prev, dan dibatalkan kalau lagu sudah berganti lagi.
   useEffect(() => {
     if (!filePath) return;
-    if (waveformCache.has(filePath)) {
-      setWaveform(waveformCache.get(filePath)!);
+    const key = `${filePath}|${barCount}`;
+    if (waveformCache.has(key)) {
+      setWaveform(waveformCache.get(key)!);
+      setLoading(false);
       return;
     }
+    const finish = (peaks: Float32Array | null) => {
+      const bars = peaks ? peaksToBars(peaks, barCount) : generateFallbackWaveform(barCount);
+      waveformCache.set(key, bars);
+      setWaveform(bars);
+      setLoading(false);
+    };
+    if (peaksCache.has(filePath)) { finish(peaksCache.get(filePath)!); return; }
+
     setLoading(true);
     let cancelled = false;
+    let release: (() => void) | null = null;
+    const timer = setTimeout(() => {
+      const h = acquirePeaks(filePath);
+      release = h.release;
+      h.promise.then(p => { if (!cancelled) finish(p); });
+    }, WAVEFORM_DELAY_MS);
 
-    (async () => {
-      try {
-          const url = audioEngine.getAssetUrl(filePath);
-          let decoded = false;
-          let audioBuffer: AudioBuffer | null = null;
-
-          // Coba fetch langsung (bisa di dev, atau di production dengan CSP yang benar)
-          try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            const response = await fetch(url, { signal: controller.signal });
-            clearTimeout(timeoutId);
-            if (response.ok) {
-              const buffer = await response.arrayBuffer();
-              if (!cancelled) {
-                try {
-                  const offlineCtx = new OfflineAudioContext(1, 44100, 44100);
-                  audioBuffer = await offlineCtx.decodeAudioData(buffer.slice(0));
-                  decoded = true;
-                } catch { /* decode gagal */ }
-              }
-            }
-          } catch { /* fetch gagal, coba fallback */ }
-
-          // Fallback: baca via Tauri readFile jika fetch diblokir
-          if (!decoded && !cancelled && (window as any).__TAURI_INTERNALS__) {
-            try {
-              const { readFile } = await import("@tauri-apps/plugin-fs");
-              let filePath2 = decodeURIComponent(url.replace(/^asset:\/\/localhost/, "").replace(/^asset:\/\//, ""));
-              if (/^\/[A-Za-z]:/.test(filePath2)) filePath2 = filePath2.slice(1);
-              const bytes = await readFile(filePath2);
-              if (!cancelled) {
-                try {
-                  const offlineCtx = new OfflineAudioContext(1, 44100, 44100);
-                  audioBuffer = await offlineCtx.decodeAudioData(bytes.buffer.slice(0));
-                  decoded = true;
-                } catch { /* decode gagal */ }
-              }
-            } catch { /* readFile gagal */ }
-          }
-
-          if (decoded && audioBuffer && !cancelled) {
-            const channelData = audioBuffer.getChannelData(0);
-            const segSize = Math.floor(channelData.length / barCount);
-            const bars = new Float32Array(barCount);
-            for (let i = 0; i < barCount; i++) {
-              let sum = 0;
-              const start = i * segSize;
-              for (let j = 0; j < segSize; j++) sum += channelData[start + j] ** 2;
-              bars[i] = Math.sqrt(sum / Math.max(segSize, 1));
-            }
-            const max = Math.max(...bars, 0.001);
-            for (let i = 0; i < bars.length; i++) bars[i] /= max;
-            waveformCache.set(filePath, bars);
-            if (!cancelled) setWaveform(bars);
-          }
-
-          if (!decoded && !cancelled) {
-            const fake = generateFallbackWaveform(barCount);
-            waveformCache.set(filePath, fake);
-            setWaveform(fake);
-          }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => { cancelled = true; };
+    return () => { cancelled = true; clearTimeout(timer); release?.(); };
   }, [filePath, barCount]);
 
   // Draw canvas
@@ -147,6 +182,9 @@ export default function WaveformSeekbar({
     canvas.height = H * dpr;
 
     const ctx = canvas.getContext("2d")!;
+    const AL  = cssVarRgb("--accent-light", "167,139,250");
+    const AC  = cssVarRgb("--accent", "124,58,237");
+    const TM  = cssVarRgb("--text-faint", "102,108,124");
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, W, H);
@@ -162,20 +200,20 @@ export default function WaveformSeekbar({
     const drawBar = (x: number, barH: number, y: number, isPlayed: boolean, isHead: boolean, isHovered: boolean) => {
       if (isPlayed) {
         const grad = ctx.createLinearGradient(0, y, 0, y + barH);
-        grad.addColorStop(0, "#a78bfa");
-        grad.addColorStop(1, "#EC4899");
+        grad.addColorStop(0, `rgb(${AL})`);
+        grad.addColorStop(1, `rgb(${AC})`);
         ctx.fillStyle = grad;
         ctx.globalAlpha = 0.92;
       } else if (isHead) {
-        ctx.fillStyle = "rgba(210,195,255,0.8)";
+        ctx.fillStyle = `rgb(${AL})`;
         ctx.globalAlpha = 1;
       } else if (isHovered) {
         const dist = hoverX !== null ? Math.abs(x + barW / 2 - hoverX) : HOVER_ZONE;
         const alpha = 0.35 * (1 - dist / HOVER_ZONE);
-        ctx.fillStyle = `rgba(167,139,250,${0.18 + alpha})`;
+        ctx.fillStyle = `rgba(${AL},${0.18 + alpha})`;
         ctx.globalAlpha = 1;
       } else {
-        ctx.fillStyle = "rgba(255,255,255,0.09)";
+        ctx.fillStyle = `rgba(${TM},0.42)`;
         ctx.globalAlpha = 1;
       }
       ctx.beginPath();
@@ -201,10 +239,10 @@ export default function WaveformSeekbar({
         ctx.closePath();
       };
       buildPath(W);
-      ctx.fillStyle = "rgba(255,255,255,0.07)";
+      ctx.fillStyle = `rgba(${TM},0.28)`;
       ctx.fill();
       buildPath(playedX);
-      ctx.fillStyle = "rgba(167,139,250,0.5)";
+      ctx.fillStyle = `rgba(${AL},0.5)`;
       ctx.fill();
     } else {
       for (let i = 0; i < totalBars; i++) {
@@ -232,18 +270,18 @@ export default function WaveformSeekbar({
     if (progress > 0) {
       const lineX = Math.max(1.5, playedX - 1.5);
       // Glow
-      ctx.shadowColor  = "rgba(167,139,250,0.7)";
+      ctx.shadowColor  = `rgba(${AL},0.7)`;
       ctx.shadowBlur   = 8;
       ctx.fillStyle    = "rgba(255,255,255,0.95)";
       ctx.beginPath();
-      ctx.roundRect(lineX, 0, 3, H, 1.5);
+      ctx.roundRect(lineX, 0, H < 40 ? 2 : 3, H, 1);
       ctx.fill();
       ctx.shadowBlur = 0;
     }
 
     // Hover position ghost line
     if (hoverX !== null && !isDragging.current) {
-      ctx.fillStyle = "rgba(167,139,250,0.3)";
+      ctx.fillStyle = `rgba(${AL},0.3)`;
       ctx.beginPath();
       ctx.roundRect(hoverX - 1, 0, 2, H, 1);
       ctx.fill();
@@ -323,7 +361,7 @@ export default function WaveformSeekbar({
           fontSize: 12,
           fontWeight: 600,
           color: "var(--text-primary, #eaeaf5)",
-          fontFamily: "'Space Mono', monospace",
+          fontFamily: "var(--font-data)",
           pointerEvents: "none",
           zIndex: 10,
           whiteSpace: "nowrap",

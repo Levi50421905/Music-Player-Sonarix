@@ -46,31 +46,25 @@ export default function AudioQualityBadge({ song, compact = false }: Props) {
   const info: QualityInfo | null = getQualityFromSong(enriched);
   if (!info) return null;
 
+  // Teks tenang, bukan lencana: hanya lossless resolusi tinggi yang diberi warna aksen.
+  const bits = (enriched as any).bits_per_sample as number | undefined;
+  const rate = (enriched as any).sample_rate as number | undefined;
+  const hiRes = info.tier === "lossless" && ((bits ?? 0) > 16 || (rate ?? 0) > 48000);
   return (
     <span
       title={info.label}
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 4,
-        padding: compact ? "2px 6px" : "3px 8px",
-        borderRadius: 6,
-        fontSize: compact ? 9 : 10,
-        fontWeight: 700,
-        fontFamily: "'Space Mono', monospace",
-        letterSpacing: "0.02em",
-        color: info.color,
-        background: info.bgColor,
-        border: `1px solid ${info.borderColor}`,
         flexShrink: 0,
         whiteSpace: "nowrap",
-        textTransform: info.tier === "lossless" ? "none" : "uppercase",
+        fontSize: compact ? 11 : 12,
+        fontWeight: 600,
+        fontVariantNumeric: "tabular-nums",
+        color: hiRes ? "var(--accent-light)" : "var(--text-muted)",
       }}
     >
-      {info.tier === "lossless" && (
-        <span style={{ width: 5, height: 5, borderRadius: "50%", background: info.color, flexShrink: 0 }} />
-      )}
-      {compact ? info.shortLabel : info.label}
+      {compact ? info.shortLabel : info.label.replace(/^[^A-Za-z0-9]+/, "")}
     </span>
   );
 }

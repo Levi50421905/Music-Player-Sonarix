@@ -13,6 +13,30 @@ export interface QualityInfo {
   tier: "lossless" | "high" | "standard" | "low";
 }
 
+const LOSSLESS_FORMATS = new Set(["FLAC", "ALAC", "APE", "WAV"]);
+
+/**
+ * Bitrate rata-rata dari ukuran file / durasi (kbps), atau null bila datanya
+ * tidak lengkap. Akurat untuk lossless & VBR, sedangkan bitrate dari header
+ * sering keliru karena scanner hanya membaca potongan awal file.
+ */
+export function averageBitrateKbps(fileSize: number | null | undefined, durationSec: number | null | undefined): number | null {
+  if (!fileSize || !durationSec || durationSec <= 0) return null;
+  return Math.round((fileSize * 8) / durationSec / 1000);
+}
+
+/**
+ * Bitrate yang ditampilkan. Untuk lossless selalu pakai rata-rata dari ukuran
+ * file (bitrate tersimpan untuk FLAC dari versi lama bisa bernilai ~10 kbps).
+ */
+export function effectiveBitrateKbps(song: Pick<Song, "bitrate" | "format" | "file_size" | "duration"> | null): number {
+  if (!song) return 0;
+  const avg = averageBitrateKbps(song.file_size, song.duration);
+  const isLossless = LOSSLESS_FORMATS.has((song.format ?? "").toUpperCase());
+  if (isLossless && avg) return avg;
+  return song.bitrate || avg || 0;
+}
+
 function formatKhz(sampleRate: number): string {
   if (sampleRate >= 1000) return `${(sampleRate / 1000).toFixed(1)}kHz`;
   return `${sampleRate}Hz`;

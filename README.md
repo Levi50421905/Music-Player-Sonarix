@@ -26,8 +26,8 @@
 
 | Installer | Type | Recommended |
 |-----------|------|-------------|
-| [Sonarix_1.2.3_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v1.2.3/Sonarix_1.2.3_x64-setup.exe) | NSIS Installer | ✅ Most users |
-| [Sonarix_1.2.3_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v1.2.3/Sonarix_1.2.3_x64_en-US.msi) | MSI Package | For enterprise / IT deployment |
+| [Sonarix_2.0.0_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.0/Sonarix_2.0.0_x64-setup.exe) | NSIS Installer | ✅ Most users |
+| [Sonarix_2.0.0_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.0/Sonarix_2.0.0_x64_en-US.msi) | MSI Package | For enterprise / IT deployment |
 
 > **Windows only** — macOS and Linux builds are planned for a future release.
 
@@ -65,12 +65,12 @@
 ## 📦 Installation
 
 ### Option 1 — NSIS Installer (Recommended)
-1. Download `Sonarix_1.2.3_x64-setup.exe`
+1. Download `Sonarix_2.0.0_x64-setup.exe`
 2. Run the installer and follow the setup wizard
 3. Launch **Sonarix** from the Start Menu or Desktop shortcut
 
 ### Option 2 — MSI Package
-1. Download `Sonarix_1.2.3_x64_en-US.msi`
+1. Download `Sonarix_2.0.0_x64_en-US.msi`
 2. Run the `.msi` file
 3. Follow the Windows Installer prompts
 
@@ -110,7 +110,19 @@ No telemetry. No accounts. No subscriptions.
 
 ## 📋 Changelog
 
-### v1.2.3 — Latest Release
+### v2.0.0 — Latest Release
+
+- **New "Obi" design** — new fonts, consistent spacing and colors, sentence-case labels, and every page tidied (Home, Library, Favorites, Albums, Artists, Folders, Playlists, Smart, Equalizer, Settings)
+- **Search in the top bar** — search inline with `Ctrl+K` instead of a separate window
+- **Settings as a page** — no more modal; plain-language labels throughout
+- **New queue engine** — songs you add are kept apart from the album/playlist/folder context; undo, shuffle added songs, save queue as playlist
+- **Now Playing** — right panel with Details / Lyrics / Queue tabs, redesigned fullscreen view, click a synced lyric line to seek
+- **Custom covers** — set covers for folders, playlists, albums and artists
+- **Sorting & grouping** — albums, artists and folders can be sorted; folders grouped by parent; playlists renamed inline
+- **Library profile, "see all" shelves, rating filter** on the home page
+- **Fixes** — startup crash (Tauri upgraded to 2.13), M4A playback, decode cache keyed by file size + mtime, close-to-tray behavior, folder watchers on removed drives
+
+### v1.2.3
 
 - **Auto-mix on empty queue** — when repeat is off, a random track from your library plays without being added to the queue (toggle in Settings → Behavior)
 - **Smarter random picks** — `pickRandomNextSong()` avoids repeating any of the last 25 tracks played

@@ -2,7 +2,7 @@
  * VirtualLibraryView.tsx — v2 (Design Fix)
  *
  * PERUBAHAN vs v1:
- *   [FIX] Semua hardcode hex (#0a0a14, #0d0d1f, #1a1a2e, #2a2a3e, #e2e8f0, #6b7280, #9ca3af, #a78bfa, dll) → CSS variable
+ *   [FIX] Semua hardcode hex (#0a0a14, #0d0d1f, #1a1a2e, #2a2a3e, #e2e8f0, #6b7280, #9ca3af, var(--accent-light), dll) → CSS variable
  *   [FIX] Format badge hardcode hex → CSS variable
  *   [FIX] Aksen warna slider pakai var(--accent) bukan hardcode
  */
@@ -241,7 +241,7 @@ export default function VirtualLibraryView({ onPlay, onRating }: Props) {
                     style={{
                       height: ROW_HEIGHT,
                       cursor: "pointer",
-                      background: isActive ? "rgba(124,58,237,0.12)" : "transparent",
+                      background: isActive ? "color-mix(in srgb, var(--accent) 12%, transparent)" : "transparent",
                       borderBottom: "1px solid var(--border-subtle)",
                       borderLeft: isActive ? "2px solid var(--accent)" : "2px solid transparent",
                       transition: "background 0.1s",

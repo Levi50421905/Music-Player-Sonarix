@@ -14,6 +14,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { Song, PlayRecord } from "../lib/db";
 import { createPlayEvent } from "../lib/parsePlayedAt";
+import * as Q from "../lib/queueEngine";
+import type { AdvanceReason, BackEntry, QueueState } from "../lib/queueEngine";
 
 export type ShuffleMode = "off" | "all" | "songs" | "songs_and_categories";
 export type RepeatMode =
@@ -57,6 +59,10 @@ interface PlayerState {
   manualQueue: Song[];
   history: PlayRecord[];
   _shufflePool: number[];
+  /** Lagu yang sedang diputar berasal dari antrian manual. */
+  currentFromManual: boolean;
+  /** Riwayat sesi untuk tombol "sebelumnya" (urutan yang benar-benar didengar). */
+  _backStack: BackEntry[];
 
   unifiedQueue: QueueItem[];
   _queueHistory: QueueSnapshot[];
@@ -90,7 +96,7 @@ interface PlayerState {
   undoQueueAction: () => boolean;
   shuffleQueueOnly: () => void;
 
-  nextTrack: () => { song: Song; fromManual: boolean } | null;
+  nextTrack: (reason?: AdvanceReason) => { song: Song; fromManual: boolean } | null;
   prevTrack: () => Song | null;
   getUpNext: (count?: number) => { song: Song; fromManual: boolean }[];
   addToHistory: (songId: number) => void;
@@ -144,6 +150,39 @@ function shuffleIndices(count: number, excludeFirst?: number): number[] {
   return arr;
 }
 
+/** Mode acak lama ("songs", "songs_and_categories") sekarang sama dengan "all". */
+function normalizeShuffle(mode: unknown): ShuffleMode {
+  return mode === "off" || mode == null ? "off" : "all";
+}
+
+function toQ(st: PlayerState): QueueState {
+  return {
+    playContext: st.playContext,
+    contextIndex: st.contextIndex,
+    shuffle: st.shuffleMode !== "off",
+    pool: st._shufflePool,
+    manual: st.manualQueue,
+    repeat: st.repeatMode,
+    current: st.currentSong,
+    currentFromManual: st.currentFromManual,
+    back: st._backStack,
+  };
+}
+
+function fromQ(q: QueueState): Partial<PlayerState> {
+  return {
+    playContext: q.playContext,
+    queue: q.playContext,
+    contextIndex: q.contextIndex,
+    queueIndex: q.contextIndex,
+    _shufflePool: q.pool,
+    manualQueue: q.manual,
+    currentSong: q.current,
+    currentFromManual: q.currentFromManual,
+    _backStack: q.back,
+  };
+}
+
 /** Align contextIndex with the song that is actually playing. */
 function syncContextIndexToCurrentSong(
   playContext: Song[],
@@ -193,7 +232,44 @@ function buildUnified(
 
 export const usePlayerStore = create<PlayerState>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+    /**
+     * Terapkan hasil edit panel antrian (urut ulang / hapus) ke state sumber.
+     * Panel hanya menampilkan 50 lagu berikutnya, jadi sisanya harus tetap
+     * dipertahankan di belakang, dan saat acak aktif urutan disimpan di pool.
+     */
+    const applyUnifiedEdit = (next: QueueItem[]) => {
+      const { unifiedQueue, playContext, contextIndex, shuffleMode, _shufflePool } = get();
+      const newManual = next.filter(x => x.fromManual).map(x => x.song);
+      const shownCtx  = next.filter(x => !x.fromManual).map(x => x.song);
+      const shownBefore = unifiedQueue.filter(x => !x.fromManual).length;
+
+      if (shuffleMode !== "off") {
+        // Petakan lagu ke indeks konteks, ambil dari pool yang tampil.
+        const shownPool = _shufflePool.slice(0, shownBefore);
+        const restPool  = _shufflePool.slice(shownBefore);
+        const byId = new Map<number, number[]>();
+        for (const i of shownPool) {
+          const id = playContext[i]?.id;
+          if (id == null) continue;
+          byId.set(id, [...(byId.get(id) ?? []), i]);
+        }
+        const newShown: number[] = [];
+        for (const song of shownCtx) {
+          const list = byId.get(song.id);
+          if (list && list.length) newShown.push(list.shift()!);
+        }
+        set({ manualQueue: newManual, _shufflePool: [...newShown, ...restPool] });
+      } else {
+        const head = playContext.slice(0, contextIndex + 1);
+        const tail = playContext.slice(contextIndex + 1 + shownBefore);
+        const merged = [...head, ...shownCtx, ...tail];
+        set({ manualQueue: newManual, playContext: merged, queue: merged });
+      }
+      get()._rebuildUnified();
+    };
+
+    return ({
       currentSong: null,
       isPlaying: false,
       progress: 0,
@@ -208,6 +284,8 @@ export const usePlayerStore = create<PlayerState>()(
       manualQueue: [],
       history: [],
       _shufflePool: [],
+      currentFromManual: false,
+      _backStack: [],
       unifiedQueue: [],
       _queueHistory: [],
       isQueueShuffled: false,
@@ -220,8 +298,10 @@ export const usePlayerStore = create<PlayerState>()(
       // ── Internal ────────────────────────────────────────────────────────
 
       _rebuildUnified: () => {
-        const { manualQueue, playContext, contextIndex, shuffleMode, _shufflePool, currentSong } = get();
-        const syncedIndex = syncContextIndexToCurrentSong(playContext, contextIndex, currentSong);
+        const { manualQueue, playContext, contextIndex, shuffleMode, _shufflePool, currentSong, currentFromManual } = get();
+        const syncedIndex = currentFromManual
+          ? contextIndex
+          : syncContextIndexToCurrentSong(playContext, contextIndex, currentSong);
         if (syncedIndex !== contextIndex) {
           set({ contextIndex: syncedIndex, queueIndex: syncedIndex });
         }
@@ -250,9 +330,20 @@ export const usePlayerStore = create<PlayerState>()(
       // ── Setters dasar ──────────────────────────────────────────────────
 
       setCurrentSong: (song) => {
-        const { playContext, contextIndex } = get();
+        const { playContext, contextIndex, currentFromManual, currentSong } = get();
+        // Lagu yang sama (mis. metadata diperbarui) tidak mengubah posisi antrian.
+        if (song && currentSong && song.id === currentSong.id) {
+          set({ currentSong: song });
+          return;
+        }
         const idx = syncContextIndexToCurrentSong(playContext, contextIndex, song);
-        set({ currentSong: song, contextIndex: idx, queueIndex: idx });
+        const inContext = !!song && playContext[idx]?.id === song.id;
+        set({
+          currentSong: song,
+          contextIndex: idx,
+          queueIndex: idx,
+          currentFromManual: inContext ? false : currentFromManual,
+        });
         get()._rebuildUnified();
       },
       setIsPlaying: (v) => set({ isPlaying: v }),
@@ -262,20 +353,15 @@ export const usePlayerStore = create<PlayerState>()(
       setVolume: (v) => set({ volume: v }),
 
       setShuffleMode: (mode) => {
-        const { playContext, contextIndex } = get();
-        let pool: number[] = [];
-        if (mode !== "off" && playContext.length > 0) {
-          pool = shuffleIndices(playContext.length, contextIndex);
-        }
-        set({ shuffleMode: mode, _shufflePool: pool, shuffle: mode !== "off" });
+        const on = normalizeShuffle(mode) !== "off";
+        const q = Q.setShuffle(toQ(get()), on);
+        set({ shuffleMode: on ? "all" : "off", shuffle: on, _shufflePool: q.pool });
         get()._rebuildUnified();
       },
 
+      // Acak hanya punya dua keadaan: mati / hidup (di dalam konteks yang diputar).
       cycleShuffleMode: () => {
-        const modes: ShuffleMode[] = ["off", "all", "songs", "songs_and_categories"];
-        const current = get().shuffleMode;
-        const next = modes[(modes.indexOf(current) + 1) % modes.length];
-        get().setShuffleMode(next);
+        get().setShuffleMode(get().shuffleMode === "off" ? "all" : "off");
       },
 
       setRepeatMode: (mode) => set({
@@ -295,30 +381,16 @@ export const usePlayerStore = create<PlayerState>()(
       },
 
       setPlayContext: (songs, startIndex, contextName = "") => {
-        const safeList = Array.isArray(songs) ? songs : [];
-        const idx = Math.max(0, Math.min(startIndex, safeList.length - 1));
-        const currentSong = safeList[idx] ?? null;
-        const { shuffleMode } = get();
-        let pool: number[] = [];
-        if (shuffleMode !== "off" && safeList.length > 0) {
-          // Build pool excluding the song we're about to play (idx)
-          pool = shuffleIndices(safeList.length, idx);
-        }
-        // Set all state atomically FIRST, then rebuild unified
+        const q = Q.startContext(toQ(get()), songs, startIndex);
+        // Antrian manual dipertahankan (seperti Spotify): lagu yang Anda
+        // antrekan tetap diputar setelah lagu yang dipilih.
         set({
-          playContext: safeList,
-          contextIndex: idx,
+          ...fromQ(q),
           contextName,
-          currentSong,
-          _shufflePool: pool,
-          queue: safeList,
-          queueIndex: idx,
-          manualQueue: [],
           isQueueShuffled: false,
           _queueHistory: [],
         });
-        // Defer rebuild for large lists to avoid UI freeze
-        if (safeList.length > 200) {
+        if (q.playContext.length > 200) {
           queueMicrotask(() => get()._rebuildUnified());
         } else {
           get()._rebuildUnified();
@@ -367,7 +439,7 @@ export const usePlayerStore = create<PlayerState>()(
       // ── Unified queue ────────────────────────────────────────────────────
 
       reorderUnified: (fromIdx, toIdx) => {
-        const { unifiedQueue, contextIndex, playContext } = get();
+        const { unifiedQueue } = get();
         if (fromIdx === toIdx) return;
         if (fromIdx < 0 || fromIdx >= unifiedQueue.length) return;
         if (toIdx   < 0 || toIdx   >= unifiedQueue.length) return;
@@ -377,39 +449,14 @@ export const usePlayerStore = create<PlayerState>()(
         const next = [...unifiedQueue];
         const [moved] = next.splice(fromIdx, 1);
         next.splice(toIdx, 0, moved);
-
-        const newManual: Song[]  = next.filter(x => x.fromManual).map(x => x.song);
-        const newContext: Song[] = next.filter(x => !x.fromManual).map(x => x.song);
-
-        const currentSlice = playContext.slice(0, contextIndex + 1);
-        const mergedContext = [...currentSlice, ...newContext];
-
-        set({
-          unifiedQueue: next,
-          manualQueue: newManual,
-          playContext: mergedContext,
-          queue: mergedContext,
-        });
+        applyUnifiedEdit(next);
       },
 
       removeFromUnified: (uid) => {
-        const { unifiedQueue, contextIndex, playContext } = get();
-        const item = unifiedQueue.find(x => x.uid === uid);
-        if (!item) return;
-
+        const { unifiedQueue } = get();
+        if (!unifiedQueue.some(x => x.uid === uid)) return;
         get()._saveSnapshot("hapus lagu dari queue");
-
-        const next = unifiedQueue.filter(x => x.uid !== uid);
-
-        if (item.fromManual) {
-          const newManual = next.filter(x => x.fromManual).map(x => x.song);
-          set({ unifiedQueue: next, manualQueue: newManual });
-        } else {
-          const newContext: Song[] = next.filter(x => !x.fromManual).map(x => x.song);
-          const currentSlice = playContext.slice(0, contextIndex + 1);
-          const mergedContext = [...currentSlice, ...newContext];
-          set({ unifiedQueue: next, playContext: mergedContext, queue: mergedContext });
-        }
+        applyUnifiedEdit(unifiedQueue.filter(x => x.uid !== uid));
       },
 
       undoQueueAction: () => {
@@ -446,138 +493,21 @@ export const usePlayerStore = create<PlayerState>()(
         get()._rebuildUnified();
       },
 
-      // ── nextTrack — FIXED shuffle pool consumption ──────────────────────
-      nextTrack: () => {
-        const { unifiedQueue, playContext, contextIndex, repeatMode, currentSong, shuffleMode, _shufflePool } = get();
-
-        // Repeat one → same song
-        if (repeatMode === "repeat_one") {
-          return currentSong ? { song: currentSong, fromManual: false } : null;
-        }
-
-        // If unified queue has items, consume from it
-        if (unifiedQueue.length > 0) {
-          const next = unifiedQueue[0];
-          const remainingUnified = unifiedQueue.slice(1);
-
-          if (next.fromManual) {
-            const { repeatMode, manualQueue } = get();
-            let newManual: Song[];
-            if (repeatMode === "repeat_all") {
-              // Rotate manual queue so repeat-all loops added tracks
-              const rest = manualQueue.filter(s => s.id !== next.song.id);
-              newManual = rest.length > 0 ? [...rest, next.song] : manualQueue;
-            } else {
-              newManual = remainingUnified.filter(x => x.fromManual).map(x => x.song);
-            }
-            set({
-              currentSong: next.song,
-              manualQueue: newManual,
-              unifiedQueue: remainingUnified,
-            });
-            get()._rebuildUnified();
-          } else {
-            // [FIX] Consume the first item from _shufflePool if shuffle is active
-            let newPool = _shufflePool;
-            let nextContextIndex = contextIndex;
-
-            if (shuffleMode !== "off" && _shufflePool.length > 0) {
-              // The next.song corresponds to _shufflePool[0] index in playContext
-              newPool = _shufflePool.slice(1);
-              // contextIndex should point to the song we just consumed
-              const consumedIdx = _shufflePool[0];
-              nextContextIndex = consumedIdx;
-            } else {
-              // Sequential: advance contextIndex
-              nextContextIndex = contextIndex + 1 < playContext.length
-                ? contextIndex + 1
-                : contextIndex;
-            }
-
-            set({
-              currentSong: next.song,
-              contextIndex: nextContextIndex,
-              queueIndex: nextContextIndex,
-              _shufflePool: newPool,
-              unifiedQueue: remainingUnified,
-            });
-            // Rebuild with updated contextIndex and pool
-            get()._rebuildUnified();
-          }
-
-          return { song: next.song, fromManual: next.fromManual };
-        }
-
-        // No items in unifiedQueue — handle repeat/shuffle fallback
-
-        const { manualQueue } = get();
-
-        // Repeat-all with manual queue only (or after context exhausted)
-        if (repeatMode === "repeat_all" && manualQueue.length > 0) {
-          const nextSong = manualQueue[0];
-          const rest = manualQueue.slice(1);
-          set({
-            currentSong: nextSong,
-            manualQueue: [...rest, nextSong],
-          });
-          get()._rebuildUnified();
-          return { song: nextSong, fromManual: true };
-        }
-
-        // Shuffle mode: try to rebuild pool from playContext
-        if (shuffleMode !== "off") {
-          const isRepeat = repeatMode === "repeat_all" || repeatMode === "repeat_category";
-          if (isRepeat && playContext.length > 0) {
-            // Rebuild pool excluding current song
-            const newPool = shuffleIndices(playContext.length, contextIndex);
-            if (newPool.length > 0) {
-              const nextIdx = newPool[0];
-              const nextSong = playContext[nextIdx];
-              if (nextSong) {
-                set({
-                  currentSong: nextSong,
-                  contextIndex: nextIdx,
-                  queueIndex: nextIdx,
-                  _shufflePool: newPool.slice(1),
-                });
-                get()._rebuildUnified();
-                return { song: nextSong, fromManual: false };
-              }
-            }
-          }
-          return null;
-        }
-
-        // Sequential repeat modes
-        if (repeatMode === "repeat_category" || repeatMode === "repeat_all") {
-          if (playContext.length === 0) return null;
-          const nextIdx = contextIndex + 1 < playContext.length ? contextIndex + 1 : 0;
-          const nextSong = playContext[nextIdx];
-          set({ contextIndex: nextIdx, currentSong: nextSong, queueIndex: nextIdx });
-          get()._rebuildUnified();
-          return { song: nextSong, fromManual: false };
-        }
-
-        // repeat off, try next sequential
-        const nextIdx = contextIndex + 1;
-        if (nextIdx < playContext.length) {
-          const nextSong = playContext[nextIdx];
-          set({ contextIndex: nextIdx, currentSong: nextSong, queueIndex: nextIdx });
-          get()._rebuildUnified();
-          return { song: nextSong, fromManual: false };
-        }
-
-        return null;
+      // ── nextTrack / prevTrack — lihat lib/queueEngine.ts ─────────────────
+      nextTrack: (reason = "user") => {
+        const step = Q.next(toQ(get()), reason);
+        if (!step.song) return null;
+        set(fromQ(step.state));
+        get()._rebuildUnified();
+        return { song: step.song, fromManual: step.fromManual };
       },
 
       prevTrack: () => {
-        const { playContext, contextIndex } = get();
-        if (playContext.length === 0) return null;
-        const prevIdx = Math.max(0, contextIndex - 1);
-        const prevSong = playContext[prevIdx];
-        set({ contextIndex: prevIdx, currentSong: prevSong, queueIndex: prevIdx });
+        const step = Q.prev(toQ(get()));
+        if (!step.song) return null;
+        set(fromQ(step.state));
         get()._rebuildUnified();
-        return prevSong;
+        return step.song;
       },
 
       getUpNext: (count = 5) => {
@@ -606,7 +536,8 @@ export const usePlayerStore = create<PlayerState>()(
         if (item) get().removeFromUnified(item.uid);
       },
       clearQueue: () => get().clearManualQueue(),
-    }),
+    });
+    },
     {
       name: "sonarix-player-v1",
       partialize: (s) => ({
@@ -614,13 +545,14 @@ export const usePlayerStore = create<PlayerState>()(
         shuffleMode: s.shuffleMode,
         repeatMode: s.repeatMode,
         contextName: s.contextName,
+        currentFromManual: s.currentFromManual,
         isQueueShuffled: s.isQueueShuffled,
         isPlaying: false,
         currentSong: s.currentSong ? slimSong(s.currentSong) : null,
         manualQueue: s.manualQueue.slice(0, 50).map(slimSong),
-        playContext: s.playContext.slice(0, 500).map(slimSong),
+        playContext: s.playContext.slice(0, 5000).map(slimSong),
         contextIndex: s.contextIndex,
-        _shufflePool: s._shufflePool.slice(0, 500),
+        _shufflePool: s._shufflePool.slice(0, 5000),
         upcomingQueue: (s.unifiedQueue?.length
           ? s.unifiedQueue.map(x => slimSong(x.song))
           : (s.upcomingQueue ?? []).map(slimSong)
@@ -630,6 +562,9 @@ export const usePlayerStore = create<PlayerState>()(
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         state.isPlaying = false;
+        state.shuffleMode = normalizeShuffle(state.shuffleMode);
+        state.shuffle = state.shuffleMode !== "off";
+        state._backStack = [];
         const safeCtx    = Array.isArray(state.playContext)    ? state.playContext    : [];
         const safePool   = Array.isArray(state._shufflePool)   ? state._shufflePool   : [];
         const safeManual = Array.isArray(state.manualQueue)    ? state.manualQueue    : [];
@@ -788,8 +723,10 @@ export function prunePlayerContext(library: Song[]): void {
 
 interface LibraryState {
   songs: Song[];
-  playlists: { id: number; name: string; count: number; created_at: string }[];
+  playlists: { id: number; name: string; count: number; created_at: string; cover_image?: string | null; cover_song_id?: number | null }[];
   isLoading: boolean;
+  /** true setelah pustaka selesai dibaca dari database sekali. */
+  libraryLoaded: boolean;
   scanProgress: {
     total: number; current: number; currentFile: string;
     currentFolder?: string; done: boolean;
@@ -800,6 +737,7 @@ interface LibraryState {
   updateSongRating: (songId: number, stars: number) => void;
   setPlaylists: (p: LibraryState["playlists"]) => void;
   setLoading: (v: boolean) => void;
+  setLibraryLoaded: (v: boolean) => void;
   setScanProgress: (p: LibraryState["scanProgress"]) => void;
   addSongs: (songs: Song[]) => void;
   newBadgeTick: number;
@@ -807,7 +745,7 @@ interface LibraryState {
 }
 
 export const useLibraryStore = create<LibraryState>()((set) => ({
-  songs: [], playlists: [], isLoading: false, scanProgress: null,
+  songs: [], playlists: [], isLoading: false, libraryLoaded: false, scanProgress: null,
 
   setSongs: (songs) => set((s) => ({
     songs: typeof songs === "function"
@@ -822,6 +760,7 @@ export const useLibraryStore = create<LibraryState>()((set) => ({
   })),
   setPlaylists: (p) => set({ playlists: Array.isArray(p) ? p : [] }),
   setLoading:   (v) => set({ isLoading: v }),
+  setLibraryLoaded: (v) => set({ libraryLoaded: v }),
   setScanProgress: (p) => set({ scanProgress: p }),
   addSongs: (newSongs) => set((s) => {
     const map = new Map(s.songs.map((s) => [s.path, s]));
@@ -1133,3 +1072,9 @@ export const useSettingsStore = create<SettingsState>()(
     { name: "sonarix-settings" }
   )
 );
+
+/** Nyalakan acak (dipakai tombol "Acak" di album/folder/playlist sebelum memutar dari indeks -1). */
+export function enableShuffle(): void {
+  const st = usePlayerStore.getState();
+  if (st.shuffleMode === "off") st.setShuffleMode("all");
+}

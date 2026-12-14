@@ -212,7 +212,7 @@ export default function PlayerBar({ onPlayPause, onNext, onPrev }: Props) {
           height: 12,
           borderRadius: "50%",
           background: "var(--text-primary)",
-          boxShadow: "0 0 6px rgba(124,58,237,0.8)",
+          boxShadow: "0 0 6px color-mix(in srgb, var(--accent) 80%, transparent)",
           opacity: progress > 0 ? 1 : 0,
           transition: "opacity 0.2s",
         }} />
@@ -290,7 +290,7 @@ export default function PlayerBar({ onPlayPause, onNext, onPrev }: Props) {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              boxShadow: currentSong ? "0 0 24px rgba(124,58,237,0.5)" : "none",
+              boxShadow: currentSong ? "0 0 24px color-mix(in srgb, var(--accent) 50%, transparent)" : "none",
               transition: "all 0.2s",
               flexShrink: 0,
             }}

@@ -71,60 +71,42 @@ export default function TagEditorModal({ song, onClose, onSaved }: Props) {
   };
 
   const field = (label: string, value: string, set: (v: string) => void) => (
-    <label style={{ display: "block", marginBottom: 12 }}>
-      <span style={{ fontSize: 11, fontWeight: 600, color: "var(--text-muted)", display: "block", marginBottom: 4 }}>{label}</span>
-      <input
-        value={value}
-        onChange={e => set(e.target.value)}
-        style={{
-          width: "100%", padding: "8px 10px", borderRadius: 8,
-          border: "1px solid var(--border)", background: "var(--bg-overlay)",
-          color: "var(--text-primary)", fontSize: 13, fontFamily: "inherit",
-        }}
-      />
+    <label style={{ display: "block", marginBottom: 14 }}>
+      <span style={{ fontSize: 13, fontWeight: 600, color: "var(--text-secondary)", display: "block", marginBottom: 6 }}>{label}</span>
+      <input className="input" style={{ width: "100%" }} value={value} onChange={e => set(e.target.value)} />
     </label>
   );
 
   return (
-    <div style={{
-      position: "fixed", inset: 0, zIndex: 2100,
-      background: "rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center",
-    }} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} style={{
-        width: "min(400px, 92vw)", padding: 20, borderRadius: 12,
-        background: "var(--bg-surface)", border: "1px solid var(--border-medium)",
-      }}>
-        <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 4, color: "var(--text-primary)" }}>{t.tagEditTitle}</h3>
-        <p style={{ fontSize: 11, color: "var(--text-faint)", marginBottom: 16, wordBreak: "break-all" }}>{song.path}</p>
-        {field(t.tagEditFieldTitle, title, setTitle)}
-        {field(t.tagEditFieldArtist, artist, setArtist)}
-        {field(t.tagEditFieldAlbum, album, setAlbum)}
-        {field(t.tagEditFieldGenre, genre, setGenre)}
-        {field(t.tagEditFieldYear, year, setYear)}
-        <label style={{
-          display: "flex", alignItems: "center", gap: 8, marginBottom: 12,
-          fontSize: 12, color: "var(--text-secondary)", cursor: "pointer",
-        }}>
-          <input
-            type="checkbox"
-            checked={writeToFile}
-            onChange={e => setWriteToFile(e.target.checked)}
-          />
-          {t.tagEditWriteToFile}
-        </label>
-        <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 8 }}>
-          <button onClick={onClose} style={{
-            padding: "8px 14px", borderRadius: 8, fontSize: 12, cursor: "pointer",
-            background: "transparent", border: "1px solid var(--border)", color: "var(--text-muted)", fontFamily: "inherit",
-          }}>{t.tagEditCancel}</button>
-          <button onClick={save} disabled={saving} style={{
-            padding: "8px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600, cursor: "pointer",
-            background: "var(--accent)", border: "none", color: "white", fontFamily: "inherit",
-          }}>{saving ? t.tagEditSaving : t.tagEditSave}</button>
+    <div className="modal-backdrop" style={{ zIndex: 2100 }} onClick={onClose}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={t.tagEditTitle} style={{ width: "min(460px, 92vw)" }} onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="modal-title">{t.tagEditTitle}</div>
+            <div className="modal-sub" style={{ wordBreak: "break-all" }}>{song.path}</div>
+          </div>
+          <button className="modal-close" onClick={onClose} aria-label={t.tagEditCancel}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
         </div>
-        {statusNote && (
-          <p style={{ fontSize: 10, color: "var(--text-faint)", marginTop: 12 }}>{statusNote}</p>
-        )}
+        <div className="modal-body">
+          {field(t.tagEditFieldTitle, title, setTitle)}
+          {field(t.tagEditFieldArtist, artist, setArtist)}
+          {field(t.tagEditFieldAlbum, album, setAlbum)}
+          <div style={{ display: "grid", gridTemplateColumns: "2fr 1fr", gap: 12 }}>
+            {field(t.tagEditFieldGenre, genre, setGenre)}
+            {field(t.tagEditFieldYear, year, setYear)}
+          </div>
+          <div className="set-row is-inline" style={{ paddingBottom: 0 }}>
+            <span className="set-label">{t.tagEditWriteToFile}</span>
+            <button role="switch" aria-checked={writeToFile} aria-label={t.tagEditWriteToFile} className="switch" onClick={() => setWriteToFile(!writeToFile)} />
+          </div>
+          {statusNote && <p style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 10 }}>{statusNote}</p>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn is-ghost" onClick={onClose}>{t.tagEditCancel}</button>
+          <button className="btn is-primary" onClick={save} disabled={saving}>{saving ? t.tagEditSaving : t.tagEditSave}</button>
+        </div>
       </div>
     </div>
   );

@@ -113,14 +113,14 @@ export default function MiniPlayer() {
         width: "100%",
         minHeight: 82,
         background: "var(--bg-surface)",
-        border: "1px solid rgba(124,58,237,0.35)",
+        border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)",
         borderRadius: 12,
         display: "flex",
         flexDirection: "column",
         overflow: "hidden",
         userSelect: "none",
         backdropFilter: "blur(20px)",
-        fontFamily: "'DM Sans', sans-serif",
+        fontFamily: "var(--font-body)",
       }}
     >
       {/* Progress bar */}
@@ -189,7 +189,7 @@ export default function MiniPlayer() {
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
-              boxShadow: "0 0 12px rgba(124,58,237,0.45)",
+              boxShadow: "0 0 12px color-mix(in srgb, var(--accent) 45%, transparent)",
               flexShrink: 0,
             }}
           >
@@ -232,7 +232,7 @@ export default function MiniPlayer() {
           <span style={{
             fontSize: 10,
             color: "var(--text-faint)",
-            fontFamily: "'Space Mono', monospace",
+            fontFamily: "var(--font-data)",
           }}>
             {fmt(elapsed)}
           </span>

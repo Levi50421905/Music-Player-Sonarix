@@ -13,9 +13,10 @@ import * as musicMetadata from "music-metadata";
 import { readFile, stat } from "@tauri-apps/plugin-fs";
 import { upsertSong } from "./db";
 import { META_READ_BYTES } from "./coverArt";
+import { averageBitrateKbps } from "./audioQuality";
 
 const AUDIO_EXTENSIONS = new Set([
-  "mp3", "flac", "wav", "ogg", "aac", "m4a", "alac", "wma", "opus", "ape"
+  "mp3", "flac", "wav", "ogg", "aac", "m4a", "mp4", "m4b", "alac", "opus"
 ]);
 
 const ALLOWED_IMAGE_MIMES = new Set([
@@ -78,7 +79,11 @@ async function parseSingleFile(filePath: string) {
     genre:      common.genre?.[0] ?? "Unknown",
     year:       common.year ?? null,
     duration:   format.duration ?? 0,
-    bitrate:    format.bitrate ? Math.round(format.bitrate / 1000) : 0,
+    // Lossless: rata-rata dari ukuran file. Header hanya terbaca sebagian,
+    // sehingga format.bitrate untuk FLAC bisa keluar ~10 kbps.
+    bitrate:    (format.lossless || ["FLAC", "ALAC", "WAV"].includes(ext.toUpperCase()))
+                  ? (averageBitrateKbps(fileSize, format.duration) ?? 0)
+                  : (format.bitrate ? Math.round(format.bitrate / 1000) : (averageBitrateKbps(fileSize, format.duration) ?? 0)),
     format:     ext.toUpperCase(),
     cover_art:  coverArt,
     bpm:        common.bpm ?? null,

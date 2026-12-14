@@ -23,6 +23,8 @@ interface Props {
   onPlay:        (songs: Song[], index?: number, contextName?: string) => void;
   onRating:      (songId: number, stars: number) => void;
   onScanFolder?: () => void;
+  /** Lanjutkan antrian yang ada (konteks tetap utuh), bukan memutar satu lagu. */
+  onResume?: () => void;
 }
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -34,36 +36,17 @@ function SectionHeader({ title, count, onSeeAll, seeAllLabel }: {
   seeAllLabel?: string;
 }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12 }}>
-      <div style={{ width: 3, height: 14, borderRadius: 2, background: "var(--accent)", flexShrink: 0 }} />
-      <h3 style={{ fontWeight: 600, fontSize: 13, color: "var(--text-primary)", letterSpacing: "-0.2px", flex: 1 }}>
-        {title}
-      </h3>
-      {count !== undefined && (
-        <span style={{ fontSize: 11, color: "var(--text-faint)", fontFamily: "'Space Mono', monospace" }}>
-          {count}
-        </span>
-      )}
+    <div className="home-section-head">
+      <h3>{title}</h3>
+      {count !== undefined && <span className="home-section-count">{count}</span>}
       {onSeeAll && (
-        <button
-          onClick={onSeeAll}
-          style={{
-            fontSize: 11, fontWeight: 600, color: "var(--accent-light)",
-            background: "transparent", border: "none", cursor: "pointer",
-            padding: "2px 6px", borderRadius: "var(--radius-sm)",
-            fontFamily: "inherit",
-          }}
-          onMouseEnter={e => { e.currentTarget.style.background = "var(--accent-dim)"; }}
-          onMouseLeave={e => { e.currentTarget.style.background = "transparent"; }}
-        >
-          {seeAllLabel ?? "See All"}
-        </button>
+        <button className="home-link" onClick={onSeeAll}>{seeAllLabel ?? "See all"}</button>
       )}
     </div>
   );
 }
 
-export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
+export default function Dashboard({ onPlay, onRating, onScanFolder, onResume }: Props) {
   const { songs, setSongs } = useLibraryStore() as any;
   const { t, lang } = useLang();
   const { currentSong, history } = usePlayerStore();
@@ -230,7 +213,7 @@ export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
               background: "linear-gradient(135deg, var(--accent), var(--accent-pink))",
               border: "none", color: "white", cursor: "pointer",
               fontFamily: "inherit",
-              boxShadow: "0 4px 18px rgba(124,58,237,0.35)",
+              boxShadow: "0 4px 18px color-mix(in srgb, var(--accent) 35%, transparent)",
             }}>
               {t.scanMusicFolder}
             </button>
@@ -242,7 +225,7 @@ export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
+    <div className="home">
 
       {/* Context menu */}
       {contextMenu && (
@@ -277,52 +260,22 @@ export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
       )}
 
       {expandedList && (
-        <div
-          onClick={() => setExpandedList(null)}
-          style={{
-            position: "fixed", inset: 0, zIndex: 900,
-            background: "rgba(0,0,0,0.65)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            padding: 24,
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              width: "min(520px, 100%)", maxHeight: "80vh",
-              background: "var(--bg-surface)",
-              border: "1px solid var(--border)",
-              borderRadius: "var(--radius-xl)",
-              display: "flex", flexDirection: "column",
-              overflow: "hidden",
-              boxShadow: "0 24px 64px rgba(0,0,0,0.5)",
-            }}
-          >
-            <div style={{
-              display: "flex", alignItems: "center", justifyContent: "space-between",
-              padding: "14px 16px", borderBottom: "1px solid var(--border-subtle)",
-            }}>
-              <h3 style={{ fontWeight: 700, fontSize: 14, color: "var(--text-primary)" }}>
+        <div className="modal-backdrop" onClick={() => setExpandedList(null)}>
+          <div className="modal" role="dialog" aria-modal="true" style={{ width: "min(560px, 100%)" }} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">
                 {expandedList === "mostPlayed" ? t.mostPlayed
                   : expandedList === "topRated" ? t.topRated
                   : expandedList === "allArtists" ? t.topArtists
                   : t.topAlbums}
-              </h3>
-              <button
-                onClick={() => setExpandedList(null)}
-                style={{
-                  fontSize: 12, fontWeight: 600, color: "var(--text-muted)",
-                  background: "transparent", border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-md)", padding: "4px 10px",
-                  cursor: "pointer", fontFamily: "inherit",
-                }}
-              >
-                {t.close}
+              </div>
+              <button className="modal-close" onClick={() => setExpandedList(null)} aria-label={t.close}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
               </button>
             </div>
-            <div style={{ overflowY: "auto", flex: 1 }}>
+            <div className="modal-body" style={{ padding: "0 12px 12px" }}>
               {(expandedList === "mostPlayed" || expandedList === "topRated") && (
-                (expandedList === "mostPlayed" ? playedTopList : topByRating).map((song: Song, i: number, arr: Song[]) => (
+                (expandedList === "mostPlayed" ? playedTopList : topByRating).map((song: Song, i: number) => (
                   <TrackRow
                     key={song.id}
                     song={song}
@@ -334,33 +287,19 @@ export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
                     }}
                     onContextMenu={e => handleCtxMenu(e, song, expandedList === "mostPlayed" ? playedTopList : topByRating)}
                     onRating={onRating}
-                    isLast={i === arr.length - 1}
-                    suffix={
-                      expandedList === "mostPlayed" ? (
-                        <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "'Space Mono', monospace" }}>
-                          {song.play_count}×
-                        </span>
-                      ) : (
-                        <div style={{ display: "flex", gap: 1 }}>
-                          {[1, 2, 3, 4, 5].map(n => (
-                            <span key={n} style={{ fontSize: 10, color: n <= (song.stars ?? 0) ? "var(--warning)" : "var(--border-medium)" }}>
-                              {n <= (song.stars ?? 0) ? "★" : "☆"}
-                            </span>
-                          ))}
-                        </div>
-                      )
-                    }
+                    suffix={expandedList === "mostPlayed"
+                      ? <span className="home-row-num">{song.play_count}×</span>
+                      : <Stars n={song.stars ?? 0} />}
                   />
                 ))
               )}
               {(expandedList === "allArtists" || expandedList === "allAlbums") && (
                 (expandedList === "allArtists" ? libraryBreakdown.allArtists : libraryBreakdown.allAlbums).map(
-                  (entry: BreakdownEntry, i: number, arr: BreakdownEntry[]) => (
+                  (entry: BreakdownEntry, i: number) => (
                     <BreakdownRow
                       key={`${entry.name}-${entry.subtitle ?? ""}-${i}`}
                       entry={entry}
                       rank={i + 1}
-                      isLast={i === arr.length - 1}
                       playsLabel={entry.plays > 0 ? t.breakdownPlays(entry.plays) : t.breakdownTracks(entry.tracks)}
                       onPlay={() => {
                         if (expandedList === "allArtists") {
@@ -381,289 +320,179 @@ export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
         </div>
       )}
 
-      {/* ── Welcome + mood hint ── */}
+      {/* ── Sambutan + lanjutkan ── */}
       {(() => {
         const mood = detectMoodContext(undefined, lang);
-        const h = new Date().getHours();
-        const greet = getGreeting(lang, h);
+        const greet = getGreeting(lang, new Date().getHours());
+        const L = (id: string, en: string) => (lang === "id" ? id : en);
+        const resumeSong = resumeInfo && currentSong ? currentSong : null;
         return (
-          <div style={{
-            display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16,
-            padding: "16px 18px", borderRadius: "var(--radius-lg)",
-            background: "linear-gradient(135deg, rgba(124,58,237,0.12), rgba(59,130,246,0.08))",
-            border: "1px solid var(--border)",
-          }}>
-            <div>
-              <h2 style={{ fontWeight: 700, fontSize: 17, color: "var(--text-primary)", letterSpacing: "-0.3px" }}>
-                {greet}
-              </h2>
-              <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                {mood.description} · {t.tracksInLibrary(stats.tracks)}
+          <section className="home-hero">
+            <div className="home-hero-text">
+              <h2 className="home-greet">{greet}</h2>
+              <p className="home-lede">
+                {L(
+                  `${stats.tracks.toLocaleString()} lagu, sekitar ${stats.hours} jam musik. ${mood.description}.`,
+                  `${stats.tracks.toLocaleString()} tracks, about ${stats.hours} hours of music. ${mood.description}.`,
+                )}
               </p>
+              <div className="home-hero-tags">
+                <span className="home-tag" style={{ color: mood.color, borderColor: `${mood.color}55` }}>{mood.label}</span>
+                {listeningStreak > 0 && (
+                  <span className="home-tag" title={t.listeningStreak}>
+                    {L(`${listeningStreak} hari berturut-turut mendengarkan`, `${listeningStreak}-day listening streak`)}
+                  </span>
+                )}
+              </div>
             </div>
-            <div style={{
-              flexShrink: 0, padding: "6px 12px", borderRadius: 20,
-              background: `${mood.color}22`, border: `1px solid ${mood.color}55`,
-              fontSize: 11, fontWeight: 600, color: mood.color,
-            }}>
-              {mood.label}
-            </div>
-          </div>
+
+            {(resumeSong || sessionContinue) && (
+              <div className="home-resume">
+                {resumeSong && resumeInfo && (
+                  <button className="home-resume-card" onClick={() => (onResume ? onResume() : onPlay([resumeSong], 0))} title={t.play}>
+                    <CoverArt id={resumeSong.id} coverArt={resumeSong.cover_art} hasCover={resumeSong.has_cover} size={64} style={{ borderRadius: 6 }} />
+                    <span className="home-resume-meta">
+                      <span className="home-resume-kicker">{t.resumeQueue}</span>
+                      <span className="home-resume-title">{resumeInfo.songTitle}</span>
+                      <span className="home-resume-sub">
+                        {resumeInfo.contextName || resumeSong.artist}
+                        {resumeInfo.queueRemaining > 0 ? `, ${t.moreTracks(resumeInfo.queueRemaining)}` : ""}
+                      </span>
+                    </span>
+                    <span className="home-play-dot" aria-hidden>
+                      <svg width="16" height="16" viewBox="0 0 24 24"><polygon points="7 4 20 12 7 20" fill="currentColor" /></svg>
+                    </span>
+                  </button>
+                )}
+                {sessionContinue && (
+                  <button className="home-resume-card is-quiet" onClick={() => onPlay(sessionContinue.songs, 0, t.sessionYesterday)}>
+                    <span className="home-resume-meta">
+                      <span className="home-resume-kicker">{t.mix}</span>
+                      <span className="home-resume-title">{sessionContinue.label}</span>
+                      <span className="home-resume-sub">{sessionContinue.songs.length} {t.tracksWord}, {t.similarHourYesterday}</span>
+                    </span>
+                    <span className="home-play-dot is-ghost" aria-hidden>
+                      <svg width="16" height="16" viewBox="0 0 24 24"><polygon points="7 4 20 12 7 20" fill="currentColor" /></svg>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
         );
       })()}
 
-      {/* ── Smart actions: streak, resume, session continue ── */}
-      {(listeningStreak > 0 || resumeInfo || sessionContinue) && (
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-          {listeningStreak > 0 && (
-            <div style={{
-              flex: "1 1 140px", padding: "12px 14px", borderRadius: "var(--radius-lg)",
-              background: "var(--bg-overlay)", border: "1px solid var(--border)",
-              display: "flex", alignItems: "center", gap: 10,
-            }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: "50%", flexShrink: 0,
-                background: "linear-gradient(135deg, #F59E0B, #EF4444)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 16, fontWeight: 800, color: "white",
-              }}>{listeningStreak}</div>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>
-                  {t.listeningStreak}
-                </div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                  {t.streakDays(listeningStreak)}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {resumeInfo && currentSong && (
-            <div style={{
-              flex: "2 1 200px", padding: "12px 14px", borderRadius: "var(--radius-lg)",
-              background: "rgba(124,58,237,0.08)", border: "1px solid var(--accent-border)",
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
-            }}>
-              <div style={{ overflow: "hidden" }}>
-                <div style={{ fontWeight: 600, fontSize: 12, color: "var(--accent-light)" }}>
-                  {t.resumeQueue}
-                </div>
-                <div style={{
-                  fontSize: 11, color: "var(--text-muted)", marginTop: 2,
-                  whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                }}>
-                  {resumeInfo.songTitle}
-                  {resumeInfo.queueRemaining > 0 ? ` · ${t.moreTracks(resumeInfo.queueRemaining)}` : ""}
-                  {resumeInfo.contextName ? ` · ${resumeInfo.contextName}` : ""}
-                </div>
-              </div>
-              <button
-                onClick={() => onPlay([currentSong], 0)}
-                style={{
-                  flexShrink: 0, padding: "6px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600,
-                  background: "var(--accent)", border: "none", color: "white", cursor: "pointer",
-                  fontFamily: "inherit",
-                }}
-              >{t.play}</button>
-            </div>
-          )}
-
-          {sessionContinue && (
-            <div style={{
-              flex: "2 1 200px", padding: "12px 14px", borderRadius: "var(--radius-lg)",
-              background: "var(--bg-overlay)", border: "1px solid var(--border)",
-              display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10,
-            }}>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>
-                  {sessionContinue.label}
-                </div>
-                <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>
-                  {sessionContinue.songs.length} {t.tracksWord} · {t.similarHourYesterday}
-                </div>
-              </div>
-              <button
-                onClick={() => onPlay(sessionContinue.songs, 0, t.sessionYesterday)}
-                style={{
-                  flexShrink: 0, padding: "6px 12px", borderRadius: 8, fontSize: 11, fontWeight: 600,
-                  background: "transparent", border: "1px solid var(--accent-border)",
-                  color: "var(--accent-light)", cursor: "pointer", fontFamily: "inherit",
-                }}
-              >{t.mix}</button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {insights && (
-        <div style={{
-          display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 10,
-        }}>
-          {[
-            { label: t.genreThisHour, value: insights.topGenreAtHour },
-            { label: t.artistThisWeek, value: insights.topArtistWeek },
-            { label: t.peakHourInsight, value: insights.peakHour },
-            { label: t.playsThisWeek, value: String(insights.playsThisWeek) },
-          ].map(item => (
-            <div key={item.label} style={{
-              padding: "12px 14px", borderRadius: "var(--radius-lg)",
-              background: "var(--bg-overlay)", border: "1px solid var(--border)",
-            }}>
-              <div style={{ fontWeight: 700, fontSize: 14, color: "var(--accent-light)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                {item.value}
-              </div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 4 }}>{item.label}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* ── Stat cards ── */}
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(120px, 1fr))",
-        gap: 10,
-      }}>
-        {[
-          { value: stats.tracks.toLocaleString(), label: t.statTracks,           sub: t.statTracksSub },
-          { value: t.hoursShort(stats.hours),    label: t.statDuration,         sub: t.statDurationSub },
-          { value: `${stats.losslessPct}%`,       label: t.statLossless,         sub: t.statLosslessSub },
-          { value: stats.avgRating,               label: t.statAvgRating,        sub: t.statAvgRatingSub },
-          { value: stats.totalPlays.toLocaleString(), label: t.statTotalPlaysLabel, sub: t.statTotalPlaysSub },
-        ].map(stat => (
-          <StatCard key={stat.label} {...stat} />
-        ))}
-      </div>
-
-      {/* ── Recently Played ── */}
+      {/* ── Baru diputar ── */}
       {recentlyPlayed.length > 0 && (
-        <div>
+        <section>
           <SectionHeader title={t.recentlyPlayed} count={recentlyPlayed.length} />
-          <div style={{ position: "relative" }}>
-            <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 6, scrollbarWidth: "none" }}>
-              {recentlyPlayed.map((song, i) => (
-                <div
-                  key={song.id}
-                  onClick={() => onPlay(recentlyPlayed, i)}
-                  onContextMenu={e => handleCtxMenu(e, song, recentlyPlayed)}
-                  style={{
-                    flexShrink: 0, width: 130, cursor: "pointer",
-                    borderRadius: "var(--radius-lg)", overflow: "hidden",
-                    border: currentSong?.id === song.id ? "1px solid var(--accent-border)" : "1px solid var(--border)",
-                    background: currentSong?.id === song.id ? "var(--accent-dim)" : "var(--bg-overlay)",
-                    transition: "transform 0.18s, border-color 0.15s",
-                  }}
-                  onMouseEnter={e => (e.currentTarget.style.transform = "translateY(-2px)")}
-                  onMouseLeave={e => (e.currentTarget.style.transform = "translateY(0)")}
-                >
-                  <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={130}
-                    style={{ width: "100%", height: 130, borderRadius: 0 }} />
-                  <div style={{ padding: "7px 9px 8px" }}>
-                    <div style={{
-                      fontWeight: 600, fontSize: 11,
-                      whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                      color: currentSong?.id === song.id ? "var(--accent-light)" : "var(--text-primary)",
-                      lineHeight: 1.3,
-                    }}>
-                      {song.title}
-                    </div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {song.artist}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div style={{
-              position: "absolute", top: 0, right: 0, bottom: 6, width: 40,
-              background: "linear-gradient(to left, var(--bg-base) 0%, transparent 100%)",
-              pointerEvents: "none",
-            }} />
+          <div className="home-shelf">
+            {recentlyPlayed.map((song, i) => (
+              <button
+                key={song.id}
+                className={`home-shelf-item ${currentSong?.id === song.id ? "is-current" : ""}`}
+                onClick={() => onPlay(recentlyPlayed, i)}
+                onContextMenu={e => handleCtxMenu(e, song, recentlyPlayed)}
+                title={`${song.title} — ${song.artist}`}
+              >
+                <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={148}
+                  style={{ width: "100%", height: "auto", aspectRatio: "1", borderRadius: 6 }} />
+                <span className="home-shelf-title">{song.title}</span>
+                <span className="home-shelf-sub">{song.artist}</span>
+              </button>
+            ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* ── Top tracks grid ── */}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
-        {/* Most played */}
-        <div>
+      {/* ── Daftar teratas ── */}
+      <div className="home-columns">
+        <section>
           <SectionHeader
             title={t.mostPlayed}
             count={playedTopList.length || undefined}
             onSeeAll={playedTopList.length > 6 ? () => setExpandedList("mostPlayed") : undefined}
             seeAllLabel={t.seeAll}
           />
-          <div style={{
-            background: "var(--bg-overlay)", border: "1px solid var(--border)",
-            borderRadius: "var(--radius-lg)", overflow: "hidden",
-          }}>
-            {playedTopList.slice(0, 6).length === 0 ? (
-              <p style={{ fontSize: 12, color: "var(--text-faint)", padding: "16px", textAlign: "center" }}>
-                {t.playTracksToSee}
-              </p>
-            ) : (
-              playedTopList.slice(0, 6).map((song, i, arr) => (
+          {playedTopList.length === 0 ? (
+            <p className="home-empty-note">{t.playTracksToSee}</p>
+          ) : (
+            <div className="home-list">
+              {playedTopList.slice(0, 6).map((song, i) => (
                 <TrackRow
                   key={song.id} song={song} rank={i + 1}
                   onPlay={() => onPlay(playedTopList, i)}
                   onContextMenu={e => handleCtxMenu(e, song, playedTopList)}
                   onRating={onRating}
-                  isLast={i === arr.length - 1}
-                  suffix={
-                    <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "'Space Mono', monospace" }}>
-                      {song.play_count}×
-                    </span>
-                  }
+                  suffix={<span className="home-row-num">{song.play_count}×</span>}
                 />
-              ))
-            )}
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+        </section>
 
-        {/* Top rated */}
-        <div>
+        <section>
           <SectionHeader
             title={t.topRated}
             count={topByRating.length || undefined}
             onSeeAll={topByRating.length > 6 ? () => setExpandedList("topRated") : undefined}
             seeAllLabel={t.seeAll}
           />
-          <div style={{
-            background: "var(--bg-overlay)", border: "1px solid var(--border)",
-            borderRadius: "var(--radius-lg)", overflow: "hidden",
-          }}>
-            {topByRating.length === 0 ? (
-              <p style={{ fontSize: 12, color: "var(--text-faint)", padding: "16px", textAlign: "center" }}>
-                {t.rateTracksToSee}
-              </p>
-            ) : (
-              topByRating.slice(0, 6).map((song: Song, i: number, arr: Song[]) => (
+          {topByRating.length === 0 ? (
+            <p className="home-empty-note">{t.rateTracksToSee}</p>
+          ) : (
+            <div className="home-list">
+              {topByRating.slice(0, 6).map((song: Song, i: number) => (
                 <TrackRow
                   key={song.id} song={song} rank={i + 1}
                   onPlay={() => onPlay(topByRating, i)}
                   onContextMenu={e => handleCtxMenu(e, song, topByRating)}
                   onRating={onRating}
-                  isLast={i === arr.length - 1}
-                  suffix={
-                    <div style={{ display: "flex", gap: 1 }}>
-                      {[1, 2, 3, 4, 5].map(n => (
-                        <span key={n} style={{ fontSize: 10, color: n <= (song.stars ?? 0) ? "var(--warning)" : "var(--border-medium)" }}>
-                          {n <= (song.stars ?? 0) ? "★" : "☆"}
-                        </span>
-                      ))}
-                    </div>
-                  }
+                  suffix={<Stars n={song.stars ?? 0} />}
                 />
-              ))
-            )}
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
 
-      {/* ── Library profile ── */}
+      {/* ── Profil pustaka ── */}
       {songs.length > 0 && (
-        <div>
+        <section>
           <SectionHeader title={t.libraryProfile} />
+          {/* Angka pustaka — ringkasan, ditaruh di bawah supaya musik tampil lebih dulu */}
+          <section className="home-ledger" aria-label={t.libraryProfile}>
+            {[
+              { value: stats.tracks.toLocaleString(), label: t.statTracks },
+              { value: t.hoursShort(stats.hours), label: t.statDuration },
+              { value: `${stats.losslessPct}%`, label: t.statLossless },
+              { value: stats.avgRating, label: t.statAvgRating },
+              { value: stats.totalPlays.toLocaleString(), label: t.statTotalPlaysLabel },
+            ].map(s => (
+              <div key={s.label} className="home-ledger-cell">
+                <div className="home-ledger-value">{s.value}</div>
+                <div className="home-ledger-label">{s.label}</div>
+              </div>
+            ))}
+          </section>
+
+          {insights && (
+            <section className="home-insights">
+              {[
+                { label: t.genreThisHour, value: insights.topGenreAtHour },
+                { label: t.artistThisWeek, value: insights.topArtistWeek },
+                { label: t.peakHourInsight, value: insights.peakHour },
+                { label: t.playsThisWeek, value: String(insights.playsThisWeek) },
+              ].map(item => (
+                <div key={item.label} className="home-insight">
+                  <span className="home-insight-label">{item.label}</span>
+                  <span className={`home-insight-value ${item.value === "—" ? "is-empty" : ""}`} title={item.value}>
+                    {item.value === "—" ? (lang === "id" ? "Belum ada data" : "No data yet") : item.value}
+                  </span>
+                </div>
+              ))}
+            </section>
+          )}
           <LibraryBreakdown
             lang={lang}
             songs={songs}
@@ -675,32 +504,21 @@ export default function Dashboard({ onPlay, onRating, onScanFolder }: Props) {
             onPlayArtist={(artist, list) => onPlay(list, 0, artist)}
             onPlayAlbum={(album, artist, list) => onPlay(list, 0, `${artist} — ${album}`)}
           />
-        </div>
+        </section>
       )}
     </div>
   );
 }
 
-function StatCard({ value, label, sub }: { value: string; label: string; sub: string }) {
+function Stars({ n }: { n: number }) {
   return (
-    <div style={{
-      background: "var(--bg-overlay)", border: "1px solid var(--border)",
-      borderRadius: "var(--radius-lg)", padding: "14px 14px 12px",
-      transition: "border-color 0.15s",
-    }}
-      onMouseEnter={e => (e.currentTarget as HTMLElement).style.borderColor = "var(--border-medium)"}
-      onMouseLeave={e => (e.currentTarget as HTMLElement).style.borderColor = "var(--border)"}
-    >
-      <div style={{ fontWeight: 700, fontSize: 22, color: "var(--accent-light)", letterSpacing: "-0.5px", lineHeight: 1, fontFamily: "'Space Mono', monospace" }}>
-        {value}
-      </div>
-      <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", marginTop: 6 }}>{label}</div>
-      <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 2 }}>{sub}</div>
-    </div>
+    <span className="home-stars" aria-label={`${n}/5`}>
+      {"★".repeat(n)}<span style={{ color: "var(--bg-subtle)" }}>{"★".repeat(5 - n)}</span>
+    </span>
   );
 }
 
-function BreakdownRow({ entry, rank, playsLabel, onPlay, isLast }: {
+function BreakdownRow({ entry, rank, playsLabel, onPlay }: {
   entry: BreakdownEntry;
   rank: number;
   playsLabel: string;
@@ -708,43 +526,18 @@ function BreakdownRow({ entry, rank, playsLabel, onPlay, isLast }: {
   isLast?: boolean;
 }) {
   return (
-    <div
-      onClick={onPlay}
-      style={{
-        display: "flex", alignItems: "center", gap: 10,
-        padding: "10px 14px", minHeight: 44,
-        borderBottom: isLast ? "none" : "1px solid var(--border-subtle)",
-        cursor: "pointer", transition: "background 0.1s",
-      }}
-      onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
-      onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-    >
-      <span style={{
-        width: 18, fontSize: 11, fontFamily: "monospace", textAlign: "center", flexShrink: 0,
-        color: rank <= 3 ? "var(--warning)" : "var(--text-faint)",
-        fontWeight: rank <= 3 ? 700 : 400,
-      }}>
-        {rank}
+    <button className="home-row" onClick={onPlay}>
+      <span className="home-rank">{rank}</span>
+      <span className="home-row-text">
+        <span className="home-row-title">{entry.name}</span>
+        {entry.subtitle && <span className="home-row-sub">{entry.subtitle}</span>}
       </span>
-      <div style={{ flex: 1, overflow: "hidden" }}>
-        <div style={{
-          fontWeight: 500, fontSize: 12, color: "var(--text-primary)",
-          whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-        }}>
-          {entry.name}
-        </div>
-        {entry.subtitle && (
-          <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{entry.subtitle}</div>
-        )}
-      </div>
-      <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "'Space Mono', monospace", flexShrink: 0 }}>
-        {playsLabel}
-      </span>
-    </div>
+      <span className="home-row-num">{playsLabel}</span>
+    </button>
   );
 }
 
-function TrackRow({ song, rank, onPlay, onContextMenu, onRating, suffix, isLast }: {
+function TrackRow({ song, rank, onPlay, onContextMenu, suffix }: {
   song: Song; rank: number;
   onPlay: () => void;
   onContextMenu: (e: React.MouseEvent) => void;
@@ -753,33 +546,14 @@ function TrackRow({ song, rank, onPlay, onContextMenu, onRating, suffix, isLast 
   isLast?: boolean;
 }) {
   return (
-    <div
-      onClick={onPlay}
-      onContextMenu={onContextMenu}
-      style={{
-        display: "flex", alignItems: "center", gap: 10,
-        padding: "8px 12px", minHeight: 44,
-        borderBottom: isLast ? "none" : "1px solid var(--border-subtle)",
-        cursor: "pointer", transition: "background 0.1s",
-      }}
-      onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.03)")}
-      onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-    >
-      <span style={{
-        width: 18, fontSize: 11, fontFamily: "monospace", textAlign: "center", flexShrink: 0,
-        color: rank <= 3 ? "var(--warning)" : "var(--text-faint)",
-        fontWeight: rank <= 3 ? 700 : 400,
-      }}>
-        {rank}
+    <button className="home-row" onClick={onPlay} onContextMenu={onContextMenu}>
+      <span className="home-rank">{rank}</span>
+      <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={36} style={{ borderRadius: 4 }} />
+      <span className="home-row-text">
+        <span className="home-row-title">{song.title}</span>
+        <span className="home-row-sub">{song.artist}</span>
       </span>
-      <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={32} />
-      <div style={{ flex: 1, overflow: "hidden" }}>
-        <div style={{ fontWeight: 500, fontSize: 12, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {song.title}
-        </div>
-        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{song.artist}</div>
-      </div>
-      <div style={{ flexShrink: 0 }}>{suffix}</div>
-    </div>
+      <span style={{ flexShrink: 0 }}>{suffix}</span>
+    </button>
   );
 }

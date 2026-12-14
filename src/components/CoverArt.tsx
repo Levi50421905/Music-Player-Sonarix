@@ -7,13 +7,34 @@ import { getDb, getSongCoverArt } from "../lib/db";
 
 import { useSettingsStore } from "../store";
 
-const PALETTES = [
-  ["#7C3AED", "#DB2777"], ["#0EA5E9", "#10B981"], ["#F59E0B", "#EF4444"],
-  ["#6366F1", "#8B5CF6"], ["#14B8A6", "#3B82F6"], ["#EC4899", "#F97316"],
-  ["#8B5CF6", "#06B6D4"], ["#10B981", "#84CC16"],
-];
+const HUES = [262, 200, 160, 28, 340, 220, 180, 300];
 
 const coverCache = new Map<number, string | null>();
+
+/**
+ * Batasi pengambilan sampul yang berjalan bersamaan. Grid album/artis bisa
+ * memasang ratusan CoverArt sekaligus; tanpa batas, ratusan query + gambar
+ * base64 menumpuk di IPC dan membebani aplikasi.
+ */
+const MAX_COVER_FETCH = 6;
+let coverInFlight = 0;
+const coverWaiting: (() => void)[] = [];
+function withCoverSlot<T>(job: () => Promise<T>, isCancelled: () => boolean): Promise<T | undefined> {
+  return new Promise(resolve => {
+    const run = async () => {
+      if (isCancelled()) { resolve(undefined); next(); return; }
+      coverInFlight++;
+      try { resolve(await job()); }
+      catch { resolve(undefined); }
+      finally { coverInFlight--; next(); }
+    };
+    const next = () => {
+      while (coverInFlight < MAX_COVER_FETCH && coverWaiting.length) coverWaiting.shift()!();
+    };
+    if (coverInFlight < MAX_COVER_FETCH) run();
+    else coverWaiting.push(() => { void run(); });
+  });
+}
 
 interface Props {
   id: number;
@@ -42,19 +63,21 @@ export default function CoverArt({ id, coverArt, hasCover, size = 48, style }: P
       setSrc(coverCache.get(id) ?? null);
       return;
     }
+    // Lagu berganti: buang gambar lagu sebelumnya dulu supaya lagu tanpa
+    // cover tidak "meminjam" cover lagu lain.
+    setSrc(null);
     if (!hasCover) return;
 
     let cancelled = false;
-    (async () => {
-      try {
-        const db = await getDb();
-        const url = await getSongCoverArt(db, id);
-        if (!cancelled) {
-          coverCache.set(id, url);
-          setSrc(url);
-        }
-      } catch { /* fallback art */ }
-    })();
+    void withCoverSlot(async () => {
+      if (coverCache.has(id)) return coverCache.get(id) ?? null;
+      const db = await getDb();
+      const url = await getSongCoverArt(db, id);
+      coverCache.set(id, url);
+      return url;
+    }, () => cancelled).then(url => {
+      if (!cancelled && url !== undefined) setSrc(url);
+    });
 
     return () => { cancelled = true; };
   }, [id, coverArt, hasCover]);
@@ -71,28 +94,16 @@ export default function CoverArt({ id, coverArt, hasCover, size = 48, style }: P
     );
   }
 
-  const [c1, c2] = PALETTES[id % PALETTES.length];
+  // Placeholder untuk lagu tanpa cover: warna tenang per lagu + piringan
+  // sederhana, supaya jelas "tidak ada cover" tanpa terlihat seperti gambar acak.
+  const hue = HUES[id % HUES.length];
   const s = size;
-  const circles = [
-    { cx: s * 0.3, cy: s * 0.4, r: s * 0.22 },
-    { cx: s * 0.65, cy: s * 0.55, r: s * 0.17 },
-    { cx: s * 0.5, cy: s * 0.2, r: s * 0.12 },
-  ];
-
   return (
-    <svg width={s} height={s} style={{ borderRadius: radius, flexShrink: 0, display: "block", ...style }}>
-      <defs>
-        <linearGradient id={`cg${id}`} x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={c1} />
-          <stop offset="100%" stopColor={c2} />
-        </linearGradient>
-      </defs>
-      <rect width={s} height={s} rx={radius} fill={`url(#cg${id})`} />
-      {circles.map((c, i) => (
-        <circle key={i} cx={c.cx} cy={c.cy} r={c.r} fill="rgba(255,255,255,0.1)" />
-      ))}
-      <circle cx={s / 2} cy={s / 2} r={s * 0.13} fill="rgba(0,0,0,0.4)" />
-      <circle cx={s / 2} cy={s / 2} r={s * 0.055} fill="rgba(255,255,255,0.85)" />
+    <svg width={s} height={s} viewBox="0 0 100 100" aria-hidden
+      style={{ borderRadius: radius, flexShrink: 0, display: "block", background: `hsl(${hue} 22% 20%)`, ...style }}>
+      <circle cx="50" cy="50" r="30" fill="none" stroke={`hsl(${hue} 30% 42%)`} strokeWidth="1.5" />
+      <circle cx="50" cy="50" r="20" fill="none" stroke={`hsl(${hue} 30% 34%)`} strokeWidth="1" />
+      <circle cx="50" cy="50" r="6" fill={`hsl(${hue} 40% 58%)`} />
     </svg>
   );
 }

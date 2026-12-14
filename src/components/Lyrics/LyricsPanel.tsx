@@ -3,10 +3,12 @@
  *
  * PERUBAHAN vs v3:
  *   [FIX] Semua hardcode hex di placeholder styles → CSS variable
- *   [FIX] #4b5563, #6b7280, #3f3f5a, #a78bfa, #f1f5f9 → CSS variable
+ *   [FIX] #4b5563, #6b7280, #3f3f5a, var(--accent-light), #f1f5f9 → CSS variable
  */
 
 import { useEffect, useState, useRef } from "react";
+import { scrollIntoContainer } from "../../lib/scrollIntoContainer";
+import { audioEngine } from "../../lib/audioEngine";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { parseLrc, getActiveLine, getLrcPath, type ParsedLrc } from "../../lib/lrcParser";
 import { setLyricCache, clearLyricCache } from "../../lib/lyricCache";
@@ -270,12 +272,12 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
 
   const activeLine = lyrics ? getActiveLine(lyrics.lines, currentTime) : -1;
 
+  const firstScroll = useRef(true);
+  useEffect(() => { firstScroll.current = true; }, [songPath]);
   useEffect(() => {
-    if (activeLine < 0) return;
-    activeRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "center",
-    });
+    if (activeLine < 0 || !activeRef.current) return;
+    scrollIntoContainer(activeRef.current, "center", firstScroll.current ? "auto" : "smooth");
+    firstScroll.current = false;
   }, [activeLine]);
 
   useEffect(() => {
@@ -296,7 +298,7 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
           animation: "spin 0.8s linear infinite",
         }} />
         <style>{`@keyframes spin { to { transform: rotate(360deg) } }`}</style>
-        <p style={placeholderStyle}>Mencari lyrics...</p>
+        <p style={placeholderStyle}>Mencari lirik…</p>
       </div>
     </div>
   );
@@ -304,14 +306,13 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
   if (source === "not_found" || !lyrics || lyrics.lines.length === 0) return (
     <div style={containerStyle}>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 20, gap: 4 }}>
-        <p style={{ fontSize: 20 }}>🎵</p>
-        <p style={placeholderStyle}>Lyrics tidak ditemukan</p>
-        <p style={{ ...placeholderStyle, fontSize: 10, color: "var(--text-faint)", marginTop: 0 }}>
-          Tambahkan file .lrc dengan nama yang sama di folder yang sama
+        <p style={{ ...placeholderStyle, fontSize: 13.5, fontWeight: 600, color: "var(--text-primary)" }}>Lirik belum ada</p>
+        <p style={{ ...placeholderStyle, fontSize: 12.5, color: "var(--text-muted)", marginTop: 0, lineHeight: 1.55, maxWidth: 240 }}>
+          Taruh file .lrc bernama sama dengan lagunya di folder yang sama.
         </p>
         {!autoFetchLyrics && (
-          <p style={{ ...placeholderStyle, fontSize: 10, color: "var(--text-faint)", marginTop: 4 }}>
-            Aktifkan "Auto Fetch" di Settings untuk cari online
+          <p style={{ ...placeholderStyle, fontSize: 12.5, color: "var(--text-muted)", marginTop: 4, lineHeight: 1.55, maxWidth: 240 }}>
+            Atau nyalakan pencarian lirik online di Pengaturan.
           </p>
         )}
       </div>
@@ -321,67 +322,35 @@ export default function LyricsPanel({ songPath, currentTime, songTitle, songArti
   const isSynced = lyrics.lines.some(l => l.time > 0 && l.time !== Math.floor(l.time / 5) * 5);
 
   return (
-    <div style={containerStyle}>
+    <div className="lyr-scroll">
       {/* Source badge */}
       {source !== "local" && (
         <div style={{
           textAlign: "center", marginBottom: 8,
-          fontSize: 9, color: "var(--text-faint)",
+          fontSize: 11, color: "var(--text-faint)",
         }}>
-          via {source === "lrclib" ? "LRCLib" : "Lyrics.ovh"}
+          Dari {source === "lrclib" ? "LRCLib" : "Lyrics.ovh"}
           {!isSynced && " (teks)"}
         </div>
       )}
 
-      {/* Metadata */}
-      {(lyrics.metadata?.title || lyrics.metadata?.artist) && source === "local" && (
-        <div style={{ marginBottom: 12, textAlign: "center" }}>
-          {lyrics.metadata.title && (
-            <p style={{ fontSize: 11, color: "var(--accent-light)", fontWeight: 600 }}>
-              {lyrics.metadata.title}
-            </p>
-          )}
-          {lyrics.metadata.artist && (
-            <p style={{ fontSize: 10, color: "var(--text-muted)" }}>{lyrics.metadata.artist}</p>
-          )}
-        </div>
-      )}
-
-      {/* Lines */}
-      {lyrics.lines.map((line, i) => {
-        const isActive = i === activeLine;
-        const isPast   = i < activeLine;
-
-        return (
-          <div
-            key={i}
-            ref={isActive ? activeRef : undefined}
-            style={{
-              padding: "5px 12px",
-              textAlign: "center",
-              fontSize: isActive ? 14 : 12,
-              fontWeight: isActive ? 700 : 400,
-              color: isActive
-                ? "var(--text-primary)"
-                : isPast
-                ? "var(--text-faint)"
-                : "var(--text-muted)",
-              lineHeight: 1.6,
-              transition: "all 0.3s ease",
-              transform: isActive ? "scale(1.03)" : "scale(1)",
-              transformOrigin: "center",
-              textShadow: isActive ? "0 0 12px rgba(124,58,237,0.6)" : "none",
-              wordBreak: "break-word",
-              overflowWrap: "break-word",
-              opacity: isPast ? 0.45 : 1,
-            }}
-          >
-            {line.text || "♪"}
-          </div>
-        );
-      })}
-
-      <div style={{ height: 60 }} />
+      {/* Baris lirik — klik untuk lompat ke bagian itu */}
+      <div className="lyr-lines">
+        {lyrics.lines.map((line, i) => {
+          const cls = i === activeLine ? "is-active" : i < activeLine ? "is-past" : "";
+          return (
+            <div
+              key={i}
+              ref={i === activeLine ? activeRef : undefined}
+              className={`lyr-line ${cls}`}
+              onClick={isSynced ? () => audioEngine.seek(line.time) : undefined}
+              style={isSynced ? undefined : { cursor: "default" }}
+            >
+              {line.text || "♪"}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -392,7 +361,7 @@ const containerStyle: React.CSSProperties = {
   overflowX: "hidden",
   padding: "8px 0",
   scrollbarWidth: "thin",
-  scrollbarColor: "rgba(124,58,237,0.3) transparent",
+  scrollbarColor: "color-mix(in srgb, var(--accent) 30%, transparent) transparent",
 };
 
 const placeholderStyle: React.CSSProperties = {

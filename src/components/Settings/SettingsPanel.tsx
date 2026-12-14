@@ -28,13 +28,14 @@
  *   [FIX] Double-click action tersimpan
  */
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useSettingsStore, useLibraryStore } from "../../store";
 import { audioEngine } from "../../lib/audioEngine";
 import { exportLibrary, importPlaylist } from "../../lib/playlistIO";
 import { getDb, getAllSongs } from "../../lib/db";
+import { libraryRoots, driveRoot } from "../../lib/libraryRoots";
 import { getLang, setLang, type Lang, type Translations, T } from "../../lib/i18n";
 import {
   ExtendedPlaybackSettings, ExtendedLibrarySettings, ExtendedAppearanceSettings,
@@ -55,12 +56,12 @@ const ACCENT_COLORS = [
 ];
 
 const THEMES: Record<ThemeKey, Record<string, string>> = {
-  light:  { "--bg-base": "#f5f5f2", "--bg-surface": "#ffffff", "--bg-overlay": "#ebebeb", "--bg-muted": "#d4d4d4", "--text-primary": "#111111", "--text-secondary": "#444444", "--text-muted": "#666666", "--text-faint": "#999999", "--border": "#d0d0d0", "--border-subtle": "#e4e4e0", "--border-medium": "#c0c0bb", "--bg-subtle": "#ddddd8" },
-  warm:   { "--bg-base": "#f7f3ee", "--bg-surface": "#fdf8f3", "--bg-overlay": "#ede8e3", "--bg-muted": "#d8d3ce", "--text-primary": "#1a1208", "--text-secondary": "#4a3f35", "--text-muted": "#6b5f55", "--text-faint": "#9a8f85", "--border": "#d5cfc9", "--border-subtle": "#e8e3de", "--border-medium": "#c5bfb9", "--bg-subtle": "#ccc8c3" },
-  dark:   { "--bg-base": "#07071a", "--bg-surface": "#0b0b1f", "--bg-overlay": "#111128", "--bg-muted": "#1a1a35", "--text-primary": "#eaeaf5", "--text-secondary": "#b0b0c8", "--text-muted": "#7a7a96", "--text-faint": "#52527a", "--border": "rgba(255,255,255,0.06)", "--border-subtle": "rgba(255,255,255,0.04)", "--border-medium": "rgba(255,255,255,0.10)", "--bg-subtle": "#22223f" },
-  darker: { "--bg-base": "#03030f", "--bg-surface": "#080818", "--bg-overlay": "#0d0d20", "--bg-muted": "#151528", "--text-primary": "#e0e0ee", "--text-secondary": "#9090aa", "--text-muted": "#606078", "--text-faint": "#3a3a50", "--border": "rgba(255,255,255,0.05)", "--border-subtle": "rgba(255,255,255,0.03)", "--border-medium": "rgba(255,255,255,0.08)", "--bg-subtle": "#1c1c30" },
-  amoled: { "--bg-base": "#000000", "--bg-surface": "#050510", "--bg-overlay": "#0a0a18", "--bg-muted": "#111122", "--text-primary": "#f0f0ff", "--text-secondary": "#9898b0", "--text-muted": "#606075", "--text-faint": "#383848", "--border": "rgba(255,255,255,0.05)", "--border-subtle": "rgba(255,255,255,0.03)", "--border-medium": "rgba(255,255,255,0.08)", "--bg-subtle": "#181828" },
-  dim:    { "--bg-base": "#1c1c2a", "--bg-surface": "#232334", "--bg-overlay": "#2a2a3e", "--bg-muted": "#333348", "--text-primary": "#dcdcee", "--text-secondary": "#9898b0", "--text-muted": "#686880", "--text-faint": "#454560", "--border": "rgba(255,255,255,0.08)", "--border-subtle": "rgba(255,255,255,0.05)", "--border-medium": "rgba(255,255,255,0.12)", "--bg-subtle": "#3a3a52" },
+  light:  { "--bg-base": "#f5f5f2", "--bg-surface": "#ffffff", "--bg-overlay": "#ebebeb", "--bg-muted": "#d4d4d4", "--text-primary": "#111111", "--text-secondary": "#444444", "--text-muted": "#5c5c5c", "--text-faint": "#858585", "--border": "#d0d0d0", "--border-subtle": "#e4e4e0", "--border-medium": "#c0c0bb", "--bg-subtle": "#ddddd8" },
+  warm:   { "--bg-base": "#f7f3ee", "--bg-surface": "#fdf8f3", "--bg-overlay": "#ede8e3", "--bg-muted": "#d8d3ce", "--text-primary": "#1a1208", "--text-secondary": "#4a3f35", "--text-muted": "#62564c", "--text-faint": "#877b70", "--border": "#d5cfc9", "--border-subtle": "#e8e3de", "--border-medium": "#c5bfb9", "--bg-subtle": "#ccc8c3" },
+  dark:   { "--bg-base": "#111318", "--bg-surface": "#171a20", "--bg-overlay": "#1e222a", "--bg-muted": "#272b35", "--text-primary": "#eceef2", "--text-secondary": "#b6bac6", "--text-muted": "#8a90a0", "--text-faint": "#666c7c", "--border": "rgba(255,255,255,0.07)", "--border-subtle": "rgba(255,255,255,0.045)", "--border-medium": "rgba(255,255,255,0.11)", "--bg-subtle": "#2f3440" },
+  darker: { "--bg-base": "#03030f", "--bg-surface": "#080818", "--bg-overlay": "#0d0d20", "--bg-muted": "#151528", "--text-primary": "#e0e0ee", "--text-secondary": "#a0a0b8", "--text-muted": "#7e7e98", "--text-faint": "#5a5a72", "--border": "rgba(255,255,255,0.05)", "--border-subtle": "rgba(255,255,255,0.03)", "--border-medium": "rgba(255,255,255,0.08)", "--bg-subtle": "#1c1c30" },
+  amoled: { "--bg-base": "#000000", "--bg-surface": "#050510", "--bg-overlay": "#0a0a18", "--bg-muted": "#111122", "--text-primary": "#f0f0ff", "--text-secondary": "#a4a4bc", "--text-muted": "#7e7e96", "--text-faint": "#58586c", "--border": "rgba(255,255,255,0.05)", "--border-subtle": "rgba(255,255,255,0.03)", "--border-medium": "rgba(255,255,255,0.08)", "--bg-subtle": "#181828" },
+  dim:    { "--bg-base": "#1c1c2a", "--bg-surface": "#232334", "--bg-overlay": "#2a2a3e", "--bg-muted": "#333348", "--text-primary": "#dcdcee", "--text-secondary": "#9898b0", "--text-muted": "#8a8aa2", "--text-faint": "#66667f", "--border": "rgba(255,255,255,0.08)", "--border-subtle": "rgba(255,255,255,0.05)", "--border-medium": "rgba(255,255,255,0.12)", "--bg-subtle": "#3a3a52" },
 };
 
 // Apply theme to DOM — exported so App.tsx can call this on startup
@@ -136,6 +137,9 @@ export function initializeSettingsFromStore(settings: any) {
   if (settings.ambientBlurIntensity !== undefined) applyAmbientBlurToDom(settings.ambientBlurIntensity);
   if (settings.customBackground !== undefined) applyCustomBackgroundToDom(settings.customBackground);
 }
+
+/** Teks dua bahasa, dibaca saat dipanggil (aman di dalam useCallback). */
+const tr = (id: string, en: string) => (getLang() === "id" ? id : en);
 
 // Color utilities
 function hexToRgba(hex: string, alpha: number): string {
@@ -251,89 +255,48 @@ const NavIcons: Record<Section, React.ReactNode> = {
 // ── Sub-components ────────────────────────────────────────────────────────────
 
 function SettingCard({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
-  return (
-    <div style={{
-      background: "var(--bg-overlay)",
-      border: "1px solid var(--border)",
-      borderRadius: "var(--radius-lg, 12px)",
-      padding: "14px 16px",
-      marginBottom: 10,
-      ...style,
-    }}>
-      {children}
-    </div>
-  );
+  return <div className="set-group" style={style}>{children}</div>;
 }
 
-function SettingRow({ label, desc, children, last = false }: {
+function SettingRow({ label, desc, children, wide }: {
   label: string; desc?: string; children: React.ReactNode; last?: boolean;
+  /** Kontrol lebar (grid tema, pemilih latar) diletakkan di bawah teks. */
+  wide?: boolean;
 }) {
   return (
-    <div style={{
-      paddingBottom: last ? 0 : 14,
-      marginBottom: last ? 0 : 14,
-      borderBottom: last ? "none" : "1px solid var(--border-subtle)",
-    }}>
-      <div style={{
-        display: "flex", alignItems: "flex-start",
-        justifyContent: "space-between", gap: 16, marginBottom: 8,
-      }}>
-        <div style={{ flex: 1 }}>
-          <p style={{ fontWeight: 600, fontSize: 13, color: "var(--text-primary)", lineHeight: 1.3 }}>{label}</p>
-          {desc && <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2, lineHeight: 1.5 }}>{desc}</p>}
-        </div>
+    <div className={`set-row${wide ? " is-wide" : ""}`}>
+      <div className="set-row-text">
+        <div className="set-label">{label}</div>
+        {desc && <div className="set-desc">{desc}</div>}
       </div>
-      {children}
+      <div className="set-control">{children}</div>
     </div>
   );
 }
 
-function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
   return (
     <button
       role="switch"
       aria-checked={checked}
+      aria-label={label}
+      className="switch"
       onClick={() => onChange(!checked)}
-      style={{
-        width: 38, height: 22, borderRadius: 11,
-        background: checked ? "var(--accent)" : "var(--bg-subtle)",
-        border: `1px solid ${checked ? "var(--accent)" : "var(--border-medium)"}`,
-        cursor: "pointer",
-        position: "relative",
-        transition: "background 0.2s, border-color 0.2s",
-        flexShrink: 0,
-      }}
-    >
-      <div style={{
-        position: "absolute",
-        top: 2,
-        left: checked ? 18 : 2,
-        width: 16, height: 16,
-        borderRadius: "50%",
-        background: "white",
-        transition: "left 0.18s cubic-bezier(0.34,1.56,0.64,1)",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.3)",
-      }} />
-    </button>
+    />
   );
 }
 
-function ToggleRow({ label, desc, checked, onChange, last = false }: {
+function ToggleRow({ label, desc, checked, onChange }: {
   label: string; desc?: string; checked: boolean;
   onChange: (v: boolean) => void; last?: boolean;
 }) {
   return (
-    <div style={{
-      display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16,
-      paddingBottom: last ? 0 : 12,
-      marginBottom: last ? 0 : 12,
-      borderBottom: last ? "none" : "1px solid var(--border-subtle)",
-    }}>
-      <div style={{ flex: 1 }}>
-        <p style={{ fontWeight: 500, fontSize: 13, color: "var(--text-primary)", lineHeight: 1.3 }}>{label}</p>
-        {desc && <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{desc}</p>}
+    <div className="set-row is-inline">
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="set-label">{label}</div>
+        {desc && <div className="set-desc">{desc}</div>}
       </div>
-      <Toggle checked={checked} onChange={onChange} />
+      <Toggle checked={checked} onChange={onChange} label={label} />
     </div>
   );
 }
@@ -344,21 +307,9 @@ function OptionPills<T extends string>({ options, value, onChange }: {
   onChange: (v: T) => void;
 }) {
   return (
-    <div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
+    <div className="segmented" role="group">
       {options.map(opt => (
-        <button
-          key={opt.value}
-          onClick={() => onChange(opt.value)}
-          style={{
-            padding: "5px 12px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-            border: "1px solid",
-            background: value === opt.value ? "rgba(124,58,237,0.18)" : "transparent",
-            borderColor: value === opt.value ? "rgba(124,58,237,0.45)" : "var(--border-medium)",
-            color: value === opt.value ? "var(--accent-light, #a78bfa)" : "var(--text-secondary)",
-            cursor: "pointer", fontFamily: "inherit",
-            transition: "all 0.15s",
-          }}
-        >
+        <button key={opt.value} aria-pressed={value === opt.value} onClick={() => onChange(opt.value)}>
           {opt.label}
         </button>
       ))}
@@ -370,45 +321,28 @@ function SmallBtn({ children, onClick, disabled = false, danger = false }: {
   children: React.ReactNode; onClick?: () => void; disabled?: boolean; danger?: boolean;
 }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      style={{
-        padding: "6px 14px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-        border: `1px solid ${danger ? "rgba(239,68,68,0.4)" : "var(--border-medium)"}`,
-        background: danger ? "rgba(239,68,68,0.1)" : "transparent",
-        color: danger ? "#f87171" : "var(--text-secondary)",
-        cursor: disabled ? "not-allowed" : "pointer",
-        fontFamily: "inherit",
-        opacity: disabled ? 0.5 : 1,
-        transition: "all 0.15s",
-      }}
-      onMouseEnter={e => {
-        if (!disabled) {
-          e.currentTarget.style.borderColor = danger ? "rgba(239,68,68,0.6)" : "var(--accent-border, rgba(124,58,237,0.35))";
-          e.currentTarget.style.color = danger ? "#f87171" : "var(--accent-light, #a78bfa)";
-        }
-      }}
-      onMouseLeave={e => {
-        e.currentTarget.style.borderColor = danger ? "rgba(239,68,68,0.4)" : "var(--border-medium)";
-        e.currentTarget.style.color = danger ? "#f87171" : "var(--text-secondary)";
-      }}
-    >
+    <button className={`btn is-sm ${danger ? "is-danger" : ""}`} onClick={onClick} disabled={disabled}>
       {children}
     </button>
   );
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
+/** Label batas bawah/atas di bawah slider. */
+function RangeHints({ min, max }: { min: string; max: string }) {
   return (
-    <p style={{
-      fontSize: 10, fontWeight: 700, color: "var(--text-faint)",
-      textTransform: "uppercase", letterSpacing: "0.1em",
-      marginBottom: 8, marginTop: 4,
-    }}>
-      {children}
-    </p>
+    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, color: "var(--text-faint)", marginTop: 2 }}>
+      <span>{min}</span><span>{max}</span>
+    </div>
   );
+}
+
+/** Path tampilan → path OS (Windows memakai backslash). */
+function toOsPath(p: string): string {
+  return /^[A-Za-z]:\//.test(p) ? p.replace(/\//g, "\\") : p;
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h3 className="set-group-title">{children}</h3>;
 }
 
 function WatchFolderRow({ folder, isWatching, onRemove, onToggleWatch }: {
@@ -448,7 +382,7 @@ function WatchFolderRow({ folder, isWatching, onRemove, onToggleWatch }: {
         <p style={{ fontSize: 12, fontWeight: 600, color: isWatching ? "#34D399" : "var(--text-secondary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
           {folderName}
         </p>
-        <p style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "'Space Mono', monospace", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 1 }}>
+        <p style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "var(--font-data)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", marginTop: 1 }}>
           {folder}
         </p>
       </div>
@@ -485,7 +419,8 @@ function OutputDeviceSelector({ value, onChange }: {
   const loadDevices = useCallback(async () => {
     setLoading(true);
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => {});
+      // Tidak meminta izin mikrofon hanya demi nama perangkat; tanpa izin,
+      // label bisa kosong dan diganti nama generik di bawah.
       const all = await navigator.mediaDevices.enumerateDevices();
       setDevices(all.filter(d => d.kind === "audiooutput"));
     } catch { setDevices([]); } finally { setLoading(false); }
@@ -522,14 +457,14 @@ function OutputDeviceSelector({ value, onChange }: {
         borderRadius: "var(--radius-md, 8px)", color: "var(--text-primary)",
         fontSize: 12, fontFamily: "inherit", outline: "none", cursor: "pointer",
       }}>
-        <option value="">Default system device</option>
-        {devices.map(d => (
+        <option value="">{tr("Perangkat bawaan sistem", "Default system device")}</option>
+        {devices.map((d, i) => (
           <option key={d.deviceId} value={d.deviceId}>
-            {d.label || `Audio Output ${d.deviceId.slice(0, 8)}…`}
+            {d.label || `${tr("Output audio", "Audio output")} ${i + 1}`}
           </option>
         ))}
       </select>
-      <SmallBtn onClick={loadDevices}>{loading ? "…" : "Refresh"}</SmallBtn>
+      <SmallBtn onClick={loadDevices} disabled={loading}>{loading ? tr("Memuat…", "Loading…") : tr("Muat ulang", "Refresh")}</SmallBtn>
     </div>
   );
 }
@@ -567,9 +502,9 @@ function BackgroundPicker({ value, onChange }: {
     <div style={{ display: "flex", flexDirection: "column", gap: 9 }}>
       <OptionPills
         options={[
-          { value: "default", label: "Default" },
-          { value: "color",   label: "Solid color" },
-          { value: "url",     label: "Image URL" },
+          { value: "default", label: getLang() === "id" ? "Bawaan" : "Default" },
+          { value: "color",   label: getLang() === "id" ? "Warna polos" : "Solid color" },
+          { value: "url",     label: getLang() === "id" ? "Gambar dari URL" : "Image URL" },
         ]}
         value={mode}
         onChange={v => handleModeChange(v as any)}
@@ -588,7 +523,7 @@ function BackgroundPicker({ value, onChange }: {
               flex: 1, padding: "6px 10px", background: "var(--bg-muted)",
               border: "1px solid var(--border-medium)", borderRadius: "var(--radius-md, 8px)",
               color: "var(--text-primary)", fontSize: 12,
-              fontFamily: "'Space Mono', monospace", outline: "none",
+              fontFamily: "var(--font-data)", outline: "none",
             }}
           />
         </div>
@@ -611,7 +546,8 @@ function BackgroundPicker({ value, onChange }: {
 }
 
 // ── Main ──────────────────────────────────────────────────────────────────────
-export default function SettingsPanel({ onClose }: { onClose: () => void }) {
+/** Halaman Pengaturan (dibuka sebagai tab biasa, bukan pop-up). */
+export default function SettingsPanel() {
   const [section, setSection] = useState<Section>("appearance");
   const [lang, setLangState]  = useState<Lang>(getLang);
   const t = T[lang];
@@ -635,7 +571,6 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
     fadeInOnResume, setFadeInOnResume,
     fadeInDuration, setFadeInDuration,
     queueEndBehavior, setQueueEndBehavior,
-    autoMixOnQueueEnd, setAutoMixOnQueueEnd,
     outputDeviceId, setOutputDeviceId,
     monoDownmix, setMonoDownmix,
     fontSizeScale, setFontSizeScale,
@@ -715,8 +650,9 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
 
   // ── Default volume — apply to audioEngine immediately ────────────────────
   const handleDefaultVolume = useCallback((v: number) => {
+    // Hanya disimpan sebagai volume saat app dibuka; volume yang sedang
+    // berjalan tidak ikut berubah.
     setDefaultVolume(v);
-    audioEngine.setVolume(v);
   }, [setDefaultVolume]);
 
   // ── ReplayGain — apply to audioEngine immediately ────────────────────────
@@ -728,19 +664,19 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   // ── Watch folder — invoke Rust command ───────────────────────────────────
   const handleAddWatchFolder = useCallback(async () => {
     try {
-      const selected = await open({ directory: true, title: "Add Watch Folder" });
+      const selected = await open({ directory: true, title: tr("Tambah Folder Pantau", "Add Watch Folder") });
       if (selected && typeof selected === "string") {
         addWatchFolder(selected);
         try {
           await invoke("watch_folder", { path: selected });
           setWatchingFolders(prev => { const next = new Set(prev); next.add(selected); return next; });
-          showFeedback(`Folder added: ${selected.split(/[\\/]/).pop()}`, "success");
+          showFeedback(`${tr("Folder ditambahkan", "Folder added")}: ${selected.split(/[\\/]/).pop()}`, "success");
         } catch (err) {
           console.warn("[WatchFolder] invoke failed:", err);
-          showFeedback(`Folder saved (watch will start on restart)`, "info");
+          showFeedback(tr("Folder disimpan (pemantauan mulai setelah restart)", "Folder saved (watch will start on restart)"), "info");
         }
       }
-    } catch { showFeedback("Failed to open folder dialog.", "error"); }
+    } catch { showFeedback(tr("Gagal membuka dialog folder.", "Failed to open folder dialog."), "error"); }
   }, [addWatchFolder, showFeedback]);
 
   const handleRemoveWatchFolder = useCallback(async (folder: string) => {
@@ -754,12 +690,12 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   // ── Exclude folder ────────────────────────────────────────────────────────
   const handleAddExcludeFolder = useCallback(async () => {
     try {
-      const selected = await open({ directory: true, title: "Exclude Folder" });
+      const selected = await open({ directory: true, title: tr("Kecualikan Folder", "Exclude Folder") });
       if (selected && typeof selected === "string") {
         addExcludeFolder(selected);
-        showFeedback(`Excluded: ${selected.split(/[\\/]/).pop()}`, "success");
+        showFeedback(`${tr("Dikecualikan", "Excluded")}: ${selected.split(/[\\/]/).pop()}`, "success");
       }
-    } catch { showFeedback("Failed to open folder dialog.", "error"); }
+    } catch { showFeedback(tr("Gagal membuka dialog folder.", "Failed to open folder dialog."), "error"); }
   }, [addExcludeFolder, showFeedback]);
 
   // ── Clean missing files ───────────────────────────────────────────────────
@@ -768,30 +704,62 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
     try {
       const db = await getDb();
       const allSongs = await getAllSongs(db);
-      let removed = 0;
-      let errors = 0;
       const { exists } = await import("@tauri-apps/plugin-fs");
-      for (const song of allSongs) {
-        try {
-          const found = await exists(song.path);
-          if (!found) {
-            await db.execute("DELETE FROM songs WHERE id = $1", [song.id]);
-            removed++;
-          }
-        } catch (err) {
-          errors++;
-          console.warn("[Settings] Could not verify file:", song.path, err);
+
+      // Drive yang sedang tidak terpasang (mis. HDD eksternal dicabut) dilewati,
+      // supaya lagu di dalamnya tidak ikut terhapus dari pustaka.
+      const driveOk = new Map<string, boolean>();
+      for (const s of allSongs) {
+        const root = driveRoot(s.path);
+        if (!driveOk.has(root)) {
+          try { driveOk.set(root, await exists(toOsPath(root))); } catch { driveOk.set(root, false); }
         }
       }
-      if (removed > 0) {
-        const updated = await getAllSongs(db);
-        setSongs(Array.isArray(updated) ? updated : []);
+      const offline = [...driveOk.entries()].filter(([, ok]) => !ok).map(([r]) => r);
+      const candidates = allSongs.filter(s => driveOk.get(driveRoot(s.path)));
+
+      // Cek keberadaan file paralel per batch
+      const missing: typeof allSongs = [];
+      let errors = 0;
+      const BATCH = 32;
+      for (let i = 0; i < candidates.length; i += BATCH) {
+        const slice = candidates.slice(i, i + BATCH);
+        const results = await Promise.all(slice.map(s => exists(s.path).catch(() => null)));
+        results.forEach((r, j) => {
+          if (r === null) errors++;
+          else if (!r) missing.push(slice[j]);
+        });
       }
-      const msg = errors > 0
-        ? `${removed} missing entries removed (${errors} could not be checked)`
-        : removed > 0 ? `${removed} missing entries removed` : "All files present";
-      showFeedback(msg, removed > 0 || errors === 0 ? "success" : "error");
-    } catch { showFeedback("Failed to check files.", "error"); } finally { setCleaningMissing(false); }
+
+      if (missing.length === 0) {
+        const note = offline.length ? ` · ${tr("drive offline dilewati", "offline drives skipped")}: ${offline.join(", ")}` : "";
+        showFeedback(tr("Semua file ada", "All files present") + note, "success");
+        return;
+      }
+
+      const preview = missing.slice(0, 5).map(s => `• ${s.title} — ${s.artist}`).join("\n");
+      const more = missing.length > 5 ? `\n… ${tr("dan", "and")} ${missing.length - 5} ${tr("lainnya", "more")}` : "";
+      const ok = window.confirm(
+        tr(
+          `${missing.length} lagu tidak ditemukan di disk dan akan dihapus dari pustaka (file tidak disentuh):\n\n${preview}${more}\n\nLanjutkan?`,
+          `${missing.length} tracks were not found on disk and will be removed from the library (files are not touched):\n\n${preview}${more}\n\nContinue?`,
+        ),
+      );
+      if (!ok) { showFeedback(tr("Dibatalkan", "Cancelled"), "info"); return; }
+
+      for (const s of missing) {
+        await db.execute("DELETE FROM songs WHERE id = $1", [s.id]);
+      }
+      const updated = await getAllSongs(db);
+      setSongs(Array.isArray(updated) ? updated : []);
+
+      const parts = [`${missing.length} ${tr("entri dihapus", "entries removed")}`];
+      if (errors) parts.push(`${errors} ${tr("tidak bisa dicek", "could not be checked")}`);
+      if (offline.length) parts.push(`${tr("drive offline dilewati", "offline drives skipped")}: ${offline.join(", ")}`);
+      showFeedback(parts.join(" · "), "success");
+    } catch {
+      showFeedback(tr("Gagal memeriksa file.", "Failed to check files."), "error");
+    } finally { setCleaningMissing(false); }
   }, [setSongs, showFeedback]);
 
   // ── Cache ─────────────────────────────────────────────────────────────────
@@ -808,8 +776,8 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
       await invoke("evict_audio_cache", { maxBytes: 0 });
       audioEngine.clearCacheState();
       await loadCacheStats();
-      showFeedback("Cache cleared", "success");
-    } catch { showFeedback("Failed to clear cache.", "error"); } finally { setClearingCache(false); }
+      showFeedback(tr("Cache dibersihkan", "Cache cleared"), "success");
+    } catch { showFeedback(tr("Gagal membersihkan cache.", "Failed to clear cache."), "error"); } finally { setClearingCache(false); }
   }, [loadCacheStats, showFeedback]);
 
   useEffect(() => { if (section === "playback") loadCacheStats(); }, [section]);
@@ -826,6 +794,29 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
     }
   }, [section, watchFolders]);
 
+
+  // ── Folder sumber pustaka (diturunkan dari path lagu) ─────────────────────
+  const roots = useMemo(
+    () => (section === "library" ? libraryRoots(songs.map(s => s.path)) : []),
+    [section, songs],
+  );
+  const isWatched = useCallback((root: string) => {
+    const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    return (watchFolders ?? []).some((w: string) => norm(w) === norm(root));
+  }, [watchFolders]);
+
+  const handleWatchRoot = useCallback(async (root: string) => {
+    const osPath = toOsPath(root);
+    addWatchFolder(osPath);
+    try {
+      await invoke("watch_folder", { path: osPath });
+      setWatchingFolders(prev => new Set(prev).add(osPath));
+      showFeedback(`${tr("Folder dipantau", "Watching folder")}: ${root.split("/").pop()}`, "success");
+    } catch {
+      showFeedback(tr("Folder disimpan (pemantauan mulai setelah restart)", "Folder saved (watch will start on restart)"), "info");
+    }
+  }, [addWatchFolder, showFeedback]);
+
   // ── Auto-initialize all DOM settings on mount ────────────────────────────
   useEffect(() => {
     if (theme) applyThemeToDom(theme as ThemeKey);
@@ -841,16 +832,16 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   const handleExport = useCallback(async () => {
     try {
       const ok = await exportLibrary(songs);
-      showFeedback(ok ? "Library exported" : "Export cancelled", ok ? "success" : "info");
-    } catch { showFeedback("Export failed.", "error"); }
+      showFeedback(ok ? tr("Pustaka diekspor", "Library exported") : tr("Ekspor dibatalkan", "Export cancelled"), ok ? "success" : "info");
+    } catch { showFeedback(tr("Ekspor gagal.", "Export failed."), "error"); }
   }, [songs, showFeedback]);
 
   const handleImport = useCallback(async () => {
     try {
       const result = await importPlaylist();
-      if (result) showFeedback(`Imported ${result.matched}/${result.total} tracks`, result.notFound.length > 0 ? "info" : "success");
-      else showFeedback("Import cancelled", "info");
-    } catch { showFeedback("Import failed.", "error"); }
+      if (result) showFeedback(tr(`${result.matched}/${result.total} lagu diimpor`, `Imported ${result.matched}/${result.total} tracks`), result.notFound.length > 0 ? "info" : "success");
+      else showFeedback(tr("Impor dibatalkan", "Import cancelled"), "info");
+    } catch { showFeedback(tr("Impor gagal.", "Import failed."), "error"); }
   }, [showFeedback]);
 
   // ── Notifications test ────────────────────────────────────────────────────
@@ -864,22 +855,22 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
         granted = perm === "granted";
       }
       if (granted) {
-        await sendNotification({ title: "Sonarix", body: "Test notification ✓" });
-        showFeedback("Test notification sent!", "success");
+        await sendNotification({ title: "Sonarix", body: tr("Tes notifikasi ✓", "Test notification ✓") });
+        showFeedback(tr("Tes notifikasi terkirim!", "Test notification sent!"), "success");
       } else {
-        showFeedback("Notification permission denied", "error");
+        showFeedback(tr("Izin notifikasi ditolak", "Notification permission denied"), "error");
       }
     } catch {
       if ("Notification" in window) {
         if (Notification.permission === "default") await Notification.requestPermission();
         if (Notification.permission === "granted") {
-          new Notification("Sonarix", { body: "Test notification ✓", silent: true });
-          showFeedback("Test notification sent!", "success");
+          new Notification("Sonarix", { body: tr("Tes notifikasi ✓", "Test notification ✓"), silent: true });
+          showFeedback(tr("Tes notifikasi terkirim!", "Test notification sent!"), "success");
         } else {
-          showFeedback("Notifications not available in this environment", "info");
+          showFeedback(tr("Notifikasi tidak tersedia di lingkungan ini", "Notifications not available in this environment"), "info");
         }
       } else {
-        showFeedback("Notifications not available in this environment", "info");
+        showFeedback(tr("Notifikasi tidak tersedia di lingkungan ini", "Notifications not available in this environment"), "info");
       }
     }
   }, [showFeedback]);
@@ -900,71 +891,38 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
   const shortcuts = lang === "id" ? SHORTCUTS_ID : SHORTCUTS_EN;
 
   return (
-    <div className="settings-modal-overlay" onClick={onClose}>
-      <div className="settings-modal" onClick={e => e.stopPropagation()}>
+    <div className="settings-page">
+      <div className="settings-page-inner">
         {/* ── Sidebar nav ── */}
-        <div className="settings-sidebar">
-          {/* Language toggle */}
-          <div style={{ display: "flex", gap: 4, marginBottom: 14, padding: "0 2px" }}>
-            {(["id", "en"] as Lang[]).map(l => (
-              <button key={l} onClick={() => handleLangChange(l)} style={{
-                flex: 1, padding: "5px 0", borderRadius: "var(--radius-sm, 6px)", fontSize: 12,
-                cursor: "pointer", border: "1px solid",
-                background: lang === l ? "rgba(124,58,237,0.18)" : "transparent",
-                borderColor: lang === l ? "rgba(124,58,237,0.45)" : "var(--border-medium)",
-                color: lang === l ? "var(--accent-light, #a78bfa)" : "var(--text-muted)",
-                fontWeight: lang === l ? 600 : 400, fontFamily: "inherit",
-                transition: "all 0.15s",
-              }}>
-                {l === "id" ? "ID" : "EN"}
-              </button>
-            ))}
-          </div>
-
-          <p style={{
-            fontSize: 10, color: "var(--text-faint)", textTransform: "uppercase",
-            letterSpacing: "0.1em", fontWeight: 700, marginBottom: 4, padding: "0 6px",
-          }}>
-            {lang === "id" ? "Pengaturan" : "Settings"}
-          </p>
-
+        <nav className="settings-sidebar" aria-label={lang === "id" ? "Bagian pengaturan" : "Settings sections"}>
           {(Object.keys(sectionLabels) as Section[]).map(s => (
-            <button key={s} onClick={() => setSection(s)} style={{
-              display: "flex", alignItems: "center", gap: 8,
-              width: "100%", padding: "8px 10px", borderRadius: "var(--radius-md, 8px)",
-              textAlign: "left", border: "none", cursor: "pointer",
-              fontFamily: "inherit", fontSize: 13,
-              background: section === s ? "rgba(124,58,237,0.15)" : "transparent",
-              color: section === s ? "var(--accent-light, #a78bfa)" : "var(--text-secondary)",
-              transition: "all 0.15s",
-            }}
-              onMouseEnter={e => { if (section !== s) e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}
-              onMouseLeave={e => { if (section !== s) e.currentTarget.style.background = "transparent"; }}
+            <button
+              key={s}
+              className={`set-nav-item ${section === s ? "active" : ""}`}
+              onClick={() => setSection(s)}
+              aria-current={section === s ? "page" : undefined}
             >
               {NavIcons[s]}
               {sectionLabels[s]}
             </button>
           ))}
-        </div>
+
+          <div className="set-lang">
+            <span className="set-lang-label">{lang === "id" ? "Bahasa" : "Language"}</span>
+            <div className="segmented" role="group" style={{ display: "flex" }}>
+              {(["id", "en"] as Lang[]).map(l => (
+                <button key={l} style={{ flex: 1 }} aria-pressed={lang === l} onClick={() => handleLangChange(l)}>
+                  {l === "id" ? "Indonesia" : "English"}
+                </button>
+              ))}
+            </div>
+          </div>
+        </nav>
 
         {/* ── Content area ── */}
         <div className="settings-content-area">
-          {/* Header */}
-          <div style={{
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-            padding: "14px 20px 12px",
-            borderBottom: "1px solid var(--border-subtle)", flexShrink: 0,
-          }}>
-            <h2 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", letterSpacing: "-0.3px" }}>
-              {sectionLabels[section]}
-            </h2>
-            <button onClick={onClose} style={{
-              background: "none", border: "1px solid var(--border)",
-              borderRadius: "var(--radius-sm, 6px)",
-              cursor: "pointer", color: "var(--text-muted)",
-              width: 28, height: 28, display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: 14,
-            }}>✕</button>
+          <div className="set-head">
+            <h2>{sectionLabels[section]}</h2>
           </div>
 
           {/* Scrollable content */}
@@ -997,24 +955,24 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
 
                   <SettingRow
                     label={lang === "id" ? "Tema" : "Theme"}
-                    desc={lang === "id" ? "Pilih tema warna latar belakang" : "Background and surface color scheme"}
-                    last
+                    desc={lang === "id" ? "Warna latar dan permukaan aplikasi" : "Background and surface color scheme"}
+                    last wide
                   >
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 6 }}>
                       {([
                         ["light",  lang === "id" ? "Terang" : "Light",   "#f5f5f2"],
                         ["warm",   lang === "id" ? "Hangat" : "Warm",    "#f7f3ee"],
                         ["dark",   lang === "id" ? "Gelap" : "Dark",     "#07071a"],
-                        ["darker", lang === "id" ? "Lebih Gelap" : "Darker", "#03030f"],
+                        ["darker", lang === "id" ? "Lebih gelap" : "Darker", "#03030f"],
                         ["amoled", "AMOLED",  "#000000"],
                         ["dim",    lang === "id" ? "Redup" : "Dim",      "#1c1c2a"],
                       ] as [ThemeKey, string, string][]).map(([value, label, previewBg]) => (
                         <button key={value} onClick={() => handleThemeChange(value)} style={{
                           padding: "7px 8px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
                           border: "1px solid",
-                          background: (theme ?? "dark") === value ? "rgba(124,58,237,0.18)" : "transparent",
-                          borderColor: (theme ?? "dark") === value ? "rgba(124,58,237,0.45)" : "var(--border-medium)",
-                          color: (theme ?? "dark") === value ? "var(--accent-light, #a78bfa)" : "var(--text-secondary)",
+                          background: (theme ?? "dark") === value ? "color-mix(in srgb, var(--accent) 18%, transparent)" : "transparent",
+                          borderColor: (theme ?? "dark") === value ? "color-mix(in srgb, var(--accent) 45%, transparent)" : "var(--border-medium)",
+                          color: (theme ?? "dark") === value ? "var(--accent-light)" : "var(--text-secondary)",
                           cursor: "pointer", fontFamily: "inherit",
                           display: "flex", alignItems: "center", gap: 7,
                         }}>
@@ -1026,87 +984,59 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   </SettingRow>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Tipografi & Tata Letak" : "Typography & Layout"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Tipografi dan tata letak" : "Typography & Layout"}</SectionTitle>
                 <SettingCard>
                   <SettingRow
-                    label={lang === "id" ? "Ukuran font" : "Font size"}
-                    desc={`${lang === "id" ? "Skala" : "Scale"}: ${(fontSizeScale ?? 1.0).toFixed(1)}×`}
+                    label={lang === "id" ? "Ukuran teks" : "Text size"}
+                    desc={lang === "id" ? `Skala ${Math.round((fontSizeScale ?? 1) * 100)}% dari ukuran bawaan` : `${Math.round((fontSizeScale ?? 1) * 100)}% of default size`}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                      <span style={{ fontSize: 11, color: "var(--text-muted)" }}>A</span>
-                      <input type="range" min={0.8} max={1.4} step={0.05}
-                        value={fontSizeScale ?? 1.0}
-                        onChange={e => handleFontSize(parseFloat(e.target.value))}
-                        style={{ flex: 1 }}
-                      />
-                      <span style={{ fontSize: 16, color: "var(--text-muted)" }}>A</span>
-                      <span style={{ fontSize: 12, color: "var(--accent-light, #a78bfa)", fontFamily: "monospace", minWidth: 36 }}>
-                        {(fontSizeScale ?? 1.0).toFixed(1)}×
-                      </span>
-                    </div>
-                    <div style={{ display: "flex", gap: 5, marginTop: 7 }}>
-                      {[0.85, 0.9, 1.0, 1.1, 1.2].map(v => (
-                        <button key={v} onClick={() => handleFontSize(v)} style={{
-                          padding: "3px 10px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-                          border: "1px solid",
-                          background: Math.abs((fontSizeScale ?? 1) - v) < 0.01 ? "rgba(124,58,237,0.18)" : "transparent",
-                          borderColor: Math.abs((fontSizeScale ?? 1) - v) < 0.01 ? "rgba(124,58,237,0.45)" : "var(--border-medium)",
-                          color: Math.abs((fontSizeScale ?? 1) - v) < 0.01 ? "var(--accent-light, #a78bfa)" : "var(--text-secondary)",
-                          cursor: "pointer", fontFamily: "inherit",
+                    <OptionPills
+                      options={([[0.9, lang === "id" ? "Kecil" : "Small"], [1.0, "Normal"], [1.1, lang === "id" ? "Besar" : "Large"], [1.2, lang === "id" ? "Lebih besar" : "Larger"]] as [number, string][])
+                        .map(([v, label]) => ({ value: String(v), label }))}
+                      value={String([0.9, 1.0, 1.1, 1.2].reduce((best, v) => Math.abs(v - (fontSizeScale ?? 1)) < Math.abs(best - (fontSizeScale ?? 1)) ? v : best, 1.0))}
+                      onChange={v => handleFontSize(parseFloat(v))}
+                    />
+                  </SettingRow>
+
+                  <SettingRow
+                    label={lang === "id" ? "Sudut sampul" : "Cover corners"}
+                    desc={lang === "id" ? "Bentuk sudut gambar sampul di seluruh aplikasi" : "Corner style for artwork across the app"}
+                  >
+                    <div className="segmented" role="group" aria-label={lang === "id" ? "Sudut sampul" : "Cover corners"}>
+                      {([
+                        ["square",  lang === "id" ? "Kotak" : "Square",   "2px"],
+                        ["rounded", lang === "id" ? "Membulat" : "Rounded",  "5px"],
+                        ["circle",  lang === "id" ? "Lingkaran" : "Circle", "50%"],
+                      ] as const).map(([val, label, radius]) => (
+                        <button key={val} aria-pressed={(coverArtStyle ?? "rounded") === val} onClick={() => {
+                          setCoverArtStyle(val);
+                          const root = document.documentElement;
+                          root.classList.remove("cover-square", "cover-rounded", "cover-circle");
+                          root.classList.add(`cover-${val}`);
                         }}>
-                          {v === 1.0 ? (lang === "id" ? "Normal" : "Normal") : `${v}×`}
+                          <span className="set-shape" style={{ borderRadius: radius }} />{label}
                         </button>
                       ))}
                     </div>
                   </SettingRow>
 
                   <SettingRow
-                    label={lang === "id" ? "Gaya sudut cover art" : "Cover art corners"}
-                    desc={lang === "id" ? "Tampilan sudut cover art" : "Corner style for artwork"}
+                    label={lang === "id" ? "Blur latar sampul" : "Cover backdrop blur"}
+                    desc={lang === "id" ? "Seberapa buram sampul di belakang panel sedang diputar" : "How blurred the artwork behind the now playing panel is"}
                   >
-                    <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-                      {([
-                        ["square",  lang === "id" ? "Kotak" : "Square",   0],
-                        ["rounded", lang === "id" ? "Bulat" : "Rounded",  10],
-                        ["circle",  lang === "id" ? "Lingkaran" : "Circle", 999],
-                      ] as const).map(([val, label, radius]) => (
-                        <div key={val} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 5 }}>
-                          <button onClick={() => {
-                            setCoverArtStyle(val);
-                            const root = document.documentElement;
-                            root.classList.remove("cover-square", "cover-rounded", "cover-circle");
-                            root.classList.add(`cover-${val}`);
-                          }} style={{
-                            width: 44, height: 44,
-                            borderRadius: radius === 999 ? "50%" : `${radius}px`,
-                            background: "linear-gradient(135deg, var(--accent), #EC4899)",
-                            border: (coverArtStyle ?? "rounded") === val ? "2.5px solid var(--accent-light, #a78bfa)" : "2.5px solid transparent",
-                            cursor: "pointer",
-                            transform: (coverArtStyle ?? "rounded") === val ? "scale(1.06)" : "scale(1)",
-                            transition: "all 0.2s",
-                          }} />
-                          <span style={{ fontSize: 11, color: (coverArtStyle ?? "rounded") === val ? "var(--accent-light, #a78bfa)" : "var(--text-muted)" }}>
-                            {label}
-                          </span>
-                        </div>
-                      ))}
+                    <div className="set-slider">
+                      <input type="range" min={0} max={100} step={5}
+                        value={ambientBlurIntensity ?? 40}
+                        onChange={e => handleAmbientBlur(+e.target.value)}
+                        aria-label={lang === "id" ? "Blur latar sampul" : "Cover backdrop blur"}
+                      />
+                      <span className="set-value">{ambientBlurIntensity ?? 40}%</span>
                     </div>
-                  </SettingRow>
-
-                  <SettingRow
-                    label={`${lang === "id" ? "Blur ambient" : "Ambient blur"} — ${ambientBlurIntensity ?? 40}%`}
-                    desc={lang === "id" ? "Intensitas blur ambient cover art di sidebar" : "Sidebar cover art background blur intensity"}
-                  >
-                    <input type="range" min={0} max={100} step={5}
-                      value={ambientBlurIntensity ?? 40}
-                      onChange={e => handleAmbientBlur(+e.target.value)}
-                      style={{ width: "100%" }}
-                    />
                   </SettingRow>
 
                   <ToggleRow
                     label={lang === "id" ? "Mode ringkas" : "Compact mode"}
-                    desc={lang === "id" ? "Kurangi jarak dan ukuran font" : "Reduce padding and font sizes"}
+                    desc={lang === "id" ? "Jarak antarbaris dan ukuran teks lebih rapat" : "Tighter spacing and smaller text"}
                     checked={!!compactMode}
                     onChange={handleCompactMode}
                   />
@@ -1124,18 +1054,18 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   </SettingRow>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Latar Belakang" : "Background"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Latar belakang" : "Background"}</SectionTitle>
                 <SettingCard>
                   <SettingRow
-                    label={lang === "id" ? "Latar belakang kustom" : "Custom background"}
-                    desc={lang === "id" ? "Warna solid atau gambar sebagai latar app" : "Override the default app background"}
+                    label={lang === "id" ? "Latar belakang kustom" : "Custom background"} wide
+                    desc={lang === "id" ? "Ganti latar aplikasi dengan warna polos atau gambar" : "Replace the app background with a solid color or image"}
                     last
                   >
                     <BackgroundPicker value={customBackground} onChange={setCustomBackground} />
                   </SettingRow>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Player & Tampilan Lanjutan" : "Player & Advanced UI"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Bilah pemutar dan menu" : "Player bar and menu"}</SectionTitle>
                 <SettingCard>
                   <ExtendedAppearanceSettings lang={lang} />
                 </SettingCard>
@@ -1145,7 +1075,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
             {/* ──────────────── PLAYBACK ──────────────── */}
             {section === "playback" && (
               <div>
-                <SectionTitle>{lang === "id" ? "Volume & Output" : "Volume & Output"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Volume dan output" : "Volume & Output"}</SectionTitle>
                 <SettingCard>
                   <SettingRow
                     label={`${lang === "id" ? "Volume default" : "Default volume"} — ${defaultVolume ?? 80}%`}
@@ -1156,6 +1086,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                       onChange={e => handleDefaultVolume(+e.target.value)}
                       style={{ width: "100%" }}
                     />
+                    <RangeHints min="0%" max="100%" />
                   </SettingRow>
                   <SettingRow
                     label={lang === "id" ? "Perangkat output" : "Audio output"}
@@ -1183,11 +1114,12 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                       onChange={e => handleCrossfade(+e.target.value)}
                       style={{ width: "100%" }}
                     />
+                    <RangeHints min={lang === "id" ? "Mati" : "Off"} max="10s" />
                     {crossfadeSec > 0 && (
                       <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 7 }}>
                         {lang === "id"
-                          ? "⚡ Crossfade cerdas: otomatis dilewati jika lagu <45d atau gap BPM >40"
-                          : "⚡ Smart crossfade: auto-skipped for tracks under 45s or large BPM gaps"}
+                          ? "Crossfade cerdas: otomatis dilewati jika lagu <45d atau gap BPM >40"
+                          : "Smart crossfade: auto-skipped for tracks under 45s or large BPM gaps"}
                       </p>
                     )}
                   </SettingRow>
@@ -1204,6 +1136,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                         onChange={e => setFadeInDuration(parseFloat(e.target.value))}
                         style={{ width: "100%" }}
                       />
+                      <RangeHints min="0.1s" max="3s" />
                     </SettingRow>
                   )}
                   <ToggleRow
@@ -1240,33 +1173,20 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
 
                 <SectionTitle>{lang === "id" ? "Perilaku" : "Behavior"}</SectionTitle>
                 <SettingCard>
-                  <SettingRow label={lang === "id" ? "Saat antrian habis" : "When queue ends"}>
+                  <SettingRow
+                    label={lang === "id" ? "Saat daftar selesai" : "When the list ends"}
+                    desc={lang === "id"
+                      ? "Berlaku saat folder, album atau playlist yang diputar habis dan mode ulang mati. Lagu dari luar daftar tidak akan diputar kecuali Anda memilih \"Lanjut lagu serupa\"."
+                      : "Applies when the folder, album or playlist you're playing runs out and repeat is off. Songs from outside the list are only played if you choose \"Continue with similar\"."}
+                  >
                     <OptionPills
                       options={[
                         { value: "stop",  label: lang === "id" ? "Berhenti" : "Stop" },
-                        { value: "loop",  label: lang === "id" ? "Ulangi" : "Loop" },
-                        { value: "radio", label: lang === "id" ? "Radio (Smart)" : "Radio (Smart)" },
+                        { value: "loop",  label: lang === "id" ? "Ulangi dari awal" : "Start over" },
+                        { value: "radio", label: lang === "id" ? "Lanjut lagu serupa" : "Continue with similar" },
                       ]}
                       value={queueEndBehavior ?? "stop"}
                       onChange={v => setQueueEndBehavior(v)}
-                    />
-                    {queueEndBehavior === "loop" && (
-                      <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 6 }}>
-                        {lang === "id"
-                          ? "Antrian akan diulang dari awal saat semua lagu selesai."
-                          : "Queue restarts from the beginning when all tracks finish."}
-                      </p>
-                    )}
-                  </SettingRow>
-                  <SettingRow
-                    label={lang === "id" ? "Auto-mix saat antrian habis" : "Auto-mix when queue ends"}
-                    desc={lang === "id"
-                      ? "Putar lagu acak dari pustaka tanpa menambah antrian (jika repeat mati)"
-                      : "Play random track from library without adding to queue (when repeat is off)"}
-                  >
-                    <Toggle
-                      checked={autoMixOnQueueEnd !== false}
-                      onChange={v => setAutoMixOnQueueEnd(v)}
                     />
                   </SettingRow>
                   <SettingRow
@@ -1278,6 +1198,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                       onChange={e => setPlayCountThreshold(+e.target.value)}
                       style={{ width: "100%" }}
                     />
+                    <RangeHints min="10%" max="95%" />
                   </SettingRow>
                   <SettingRow label={lang === "id" ? "Aksi klik ganda" : "Double-click action"} last>
                     <OptionPills
@@ -1292,14 +1213,14 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   </SettingRow>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Cache Audio" : "Audio Cache"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Cache audio" : "Audio Cache"}</SectionTitle>
                 <SettingCard>
                   <SettingRow
                     label={lang === "id" ? "Cache audio yang sudah didekode" : "Decoded audio cache"}
                     desc={cacheSize ? `${lang === "id" ? "Ukuran saat ini" : "Current size"}: ${cacheSize}` : (lang === "id" ? "Cache audio untuk pemutaran instan" : "Caches decoded audio for instant playback")}
                     last
                   >
-                    <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: 7, justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center" }}>
                       <SmallBtn onClick={handleClearCache} disabled={clearingCache}>
                         {clearingCache ? (lang === "id" ? "Mengosongkan…" : "Clearing…") : (lang === "id" ? "Kosongkan cache" : "Clear cache")}
                       </SmallBtn>
@@ -1309,7 +1230,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   </SettingRow>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Radio & Lanjutan" : "Radio & Advanced"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Radio dan lanjutan" : "Radio & Advanced"}</SectionTitle>
                 <SettingCard>
                   <ExtendedPlaybackSettings lang={lang} />
                 </SettingCard>
@@ -1324,18 +1245,57 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
             {/* ──────────────── LIBRARY ──────────────── */}
             {section === "library" && (
               <div>
-                <SectionTitle>{lang === "id" ? "Scanning" : "Scanning"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Pemindaian" : "Scanning"}</SectionTitle>
                 <SettingCard>
                   <ToggleRow
                     label={lang === "id" ? "Scan otomatis saat mulai" : "Auto scan on startup"}
-                    desc={lang === "id" ? "Scan folder pantau otomatis setiap kali app dibuka" : "Automatically scan watch folders when app opens"}
+                    desc={(watchFolders ?? []).length === 0
+                      ? (lang === "id" ? "Butuh minimal satu folder pantau (lihat di bawah)" : "Needs at least one watch folder (see below)")
+                      : (lang === "id" ? "Scan folder pantau otomatis setiap kali app dibuka" : "Automatically scan watch folders when app opens")}
                     checked={!!autoScanOnStart}
                     onChange={setAutoScanOnStart}
                     last
                   />
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Folder Pantau" : "Watch Folders"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Folder di pustaka" : "Library Folders"}</SectionTitle>
+                <SettingCard>
+                  <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 8 }}>
+                    {lang === "id"
+                      ? "Folder asal lagu yang sudah dipindai. Pantau folder agar lagu baru masuk otomatis."
+                      : "Folders your scanned tracks come from. Watch a folder to pick up new tracks automatically."}
+                  </p>
+                  {roots.length === 0 ? (
+                    <p style={{ fontSize: 12, color: "var(--text-faint)" }}>
+                      {lang === "id" ? "Pustaka masih kosong" : "Library is empty"}
+                    </p>
+                  ) : roots.map(r => (
+                    <div key={r.path} style={{
+                      display: "flex", alignItems: "center", gap: 8, padding: "7px 10px",
+                      background: "var(--bg-overlay)", border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--radius-md, 8px)", marginBottom: 5,
+                    }}>
+                      <div style={{ flex: 1, overflow: "hidden" }}>
+                        <p style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {r.path.split("/").filter(Boolean).pop() ?? r.path}
+                          <span style={{ fontWeight: 400, color: "var(--text-muted)", marginLeft: 6 }}>
+                            {r.count} {lang === "id" ? "lagu" : r.count === 1 ? "track" : "tracks"}
+                          </span>
+                        </p>
+                        <p style={{ fontSize: 11.5, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.path}>
+                          {r.path}
+                        </p>
+                      </div>
+                      {isWatched(r.path) ? (
+                        <span style={{ fontSize: 11, color: "var(--success)" }}>{lang === "id" ? "Dipantau" : "Watched"}</span>
+                      ) : (
+                        <SmallBtn onClick={() => handleWatchRoot(r.path)}>{lang === "id" ? "Pantau" : "Watch"}</SmallBtn>
+                      )}
+                    </div>
+                  ))}
+                </SettingCard>
+
+                <SectionTitle>{lang === "id" ? "Folder pantau" : "Watch Folders"}</SectionTitle>
                 <SettingCard>
                   <div style={{ marginBottom: 8 }}>
                     {(watchFolders ?? []).length === 0 ? (
@@ -1354,20 +1314,13 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                         />
                       ))
                     )}
-                    <button onClick={handleAddWatchFolder} style={{
-                      width: "100%", padding: "7px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                      border: "1px dashed var(--border-medium)", background: "transparent",
-                      color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit",
-                    }}
-                      onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--accent-border, rgba(124,58,237,0.35))"; e.currentTarget.style.color = "var(--accent-light, #a78bfa)"; }}
-                      onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border-medium)"; e.currentTarget.style.color = "var(--text-secondary)"; }}
-                    >
-                      + {lang === "id" ? "Tambah Folder Pantau" : "Add Watch Folder"}
+                    <button className="btn is-sm" onClick={handleAddWatchFolder} style={{ marginTop: 4 }}>
+                      {lang === "id" ? "Tambah folder pantau" : "Add watch folder"}
                     </button>
                   </div>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Folder Dikecualikan" : "Excluded Folders"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Folder dikecualikan" : "Excluded Folders"}</SectionTitle>
                 <SettingCard>
                   <div style={{ marginBottom: 8 }}>
                     {(!excludeFolders || excludeFolders.length === 0) ? (
@@ -1378,32 +1331,25 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                       (excludeFolders ?? []).map((folder: string) => (
                         <div key={folder} style={{
                           display: "flex", alignItems: "center", gap: 8, padding: "7px 10px",
-                          background: "rgba(239,68,68,0.05)", border: "1px solid rgba(239,68,68,0.15)",
+                          background: "var(--bg-muted)", border: "1px solid var(--border-subtle)",
                           borderRadius: "var(--radius-md, 8px)", marginBottom: 5,
                         }}>
                           <div style={{ flex: 1, overflow: "hidden" }}>
-                            <p style={{ fontSize: 12, fontWeight: 600, color: "#f87171", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            <p style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                               {folder.replace(/\\/g, "/").split("/").filter(Boolean).pop() ?? folder}
                             </p>
-                            <p style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "monospace", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <p style={{ fontSize: 11.5, color: "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                               {folder}
                             </p>
                           </div>
-                          <button onClick={() => removeExcludeFolder(folder)} style={{
-                            width: 22, height: 22, borderRadius: "var(--radius-sm, 6px)",
-                            background: "rgba(239,68,68,0.12)", border: "none",
-                            color: "#f87171", cursor: "pointer", fontSize: 12,
-                            display: "flex", alignItems: "center", justifyContent: "center",
-                          }}>✕</button>
+                          <button className="track-icon-btn is-danger" onClick={() => removeExcludeFolder(folder)} title={lang === "id" ? "Hapus dari pengecualian" : "Remove"} aria-label={lang === "id" ? "Hapus dari pengecualian" : "Remove"} style={{ opacity: 1 }}>
+                            <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>
+                          </button>
                         </div>
                       ))
                     )}
-                    <button onClick={handleAddExcludeFolder} style={{
-                      width: "100%", padding: "7px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                      border: "1px dashed rgba(239,68,68,0.35)", background: "transparent",
-                      color: "#f87171", cursor: "pointer", fontFamily: "inherit",
-                    }}>
-                      🚫 {lang === "id" ? "Tambah Folder Pengecualian" : "Add Excluded Folder"}
+                    <button className="btn is-sm" onClick={handleAddExcludeFolder} style={{ marginTop: 4 }}>
+                      {lang === "id" ? "Tambah folder yang dikecualikan" : "Add excluded folder"}
                     </button>
                   </div>
                 </SettingCard>
@@ -1412,18 +1358,18 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                 <SettingCard>
                   <SettingRow
                     label={lang === "id" ? "Bersihkan file hilang" : "Clean missing files"}
-                    desc={lang === "id" ? "Hapus entri yang file audio-nya tidak ada di disk" : "Remove library entries whose audio files no longer exist on disk"}
+                    desc={lang === "id" ? "Hapus entri yang file audio-nya tidak ada di disk. Drive yang sedang dicabut dilewati, dan daftar lagu ditampilkan sebelum dihapus." : "Remove entries whose audio files no longer exist. Disconnected drives are skipped, and you confirm the list before anything is removed."}
                   >
-                    <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: 7, justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center" }}>
                       <SmallBtn onClick={handleCleanMissing} disabled={cleaningMissing}>
-                        {cleaningMissing ? (lang === "id" ? "⏳ Memeriksa..." : "⏳ Checking...") : (lang === "id" ? "🔍 Periksa & Bersihkan" : "🔍 Check & Clean")}
+                        {cleaningMissing ? (lang === "id" ? "Memeriksa…" : "Checking…") : (lang === "id" ? "Periksa dan bersihkan" : "Check & Clean")}
                       </SmallBtn>
                       {feedback && <span style={{ fontSize: 11, color: feedbackColor }}>{feedback.message}</span>}
                     </div>
                     <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 7 }}>
                       {lang === "id"
-                        ? "⚠️ Ini hanya menghapus entri dari database. File audio di disk tidak terpengaruh."
-                        : "⚠️ This only removes entries from the database. Audio files on disk are not affected."}
+                        ? "Ini hanya menghapus entri dari database. File audio di disk tidak terpengaruh."
+                        : "This only removes entries from the database. Audio files on disk are not affected."}
                     </p>
                   </SettingRow>
                   <SettingRow
@@ -1431,7 +1377,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                     desc={lang === "id" ? "Backup pustaka atau impor dari app lain" : "Backup your library or import from another app"}
                     last
                   >
-                    <div style={{ display: "flex", gap: 7 }}>
+                    <div style={{ display: "flex", gap: 7, justifyContent: "flex-end", flexWrap: "wrap" }}>
                       <SmallBtn onClick={handleExport}>{lang === "id" ? "⬆ Ekspor .m3u" : "⬆ Export .m3u"}</SmallBtn>
                       <SmallBtn onClick={handleImport}>{lang === "id" ? "⬇ Impor .m3u" : "⬇ Import .m3u"}</SmallBtn>
                     </div>
@@ -1439,24 +1385,24 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                   </SettingRow>
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Duplikat & Lanjutan" : "Duplicates & Advanced"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Duplikat dan lanjutan" : "Duplicates & Advanced"}</SectionTitle>
                 <SettingCard>
                   <ExtendedLibrarySettings lang={lang} />
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Statistik Pustaka" : "Library Statistics"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Statistik pustaka" : "Library Statistics"}</SectionTitle>
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 8, marginBottom: 10 }}>
                   {[
-                    { label: lang === "id" ? "Total Lagu" : "Total Tracks", value: songs.length },
-                    { label: lang === "id" ? "Sudah Dirating" : "Rated", value: songs.filter((s: any) => s.stars).length },
-                    { label: "FLAC", value: songs.filter((s: any) => (s.format ?? "").toUpperCase() === "FLAC").length },
-                    { label: lang === "id" ? "Lossless" : "Lossless", value: songs.filter((s: any) => ["FLAC","WAV","ALAC","APE"].includes((s.format ?? "").toUpperCase())).length },
+                    { label: lang === "id" ? "Lagu" : "Tracks", value: songs.length },
+                    { label: lang === "id" ? "Sudah diberi rating" : "Rated", value: songs.filter((s: any) => s.stars).length },
+                    { label: lang === "id" ? "Berformat FLAC" : "FLAC files", value: songs.filter((s: any) => (s.format ?? "").toUpperCase() === "FLAC").length },
+                    { label: lang === "id" ? "Tanpa kompresi rugi" : "Lossless", value: songs.filter((s: any) => ["FLAC","WAV","ALAC","APE"].includes((s.format ?? "").toUpperCase())).length },
                   ].map(stat => (
                     <div key={stat.label} style={{
                       background: "var(--bg-overlay)", border: "1px solid var(--border)",
                       borderRadius: "var(--radius-md, 8px)", padding: "10px 12px", textAlign: "center",
                     }}>
-                      <p style={{ fontWeight: 700, fontSize: 20, color: "var(--accent-light, #a78bfa)" }}>{stat.value}</p>
+                      <p style={{ fontWeight: 700, fontSize: 20, color: "var(--accent-light)" }}>{stat.value}</p>
                       <p style={{ fontSize: 10, color: "var(--text-muted)", marginTop: 2 }}>{stat.label}</p>
                     </div>
                   ))}
@@ -1467,7 +1413,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
             {/* ──────────────── LYRICS ──────────────── */}
             {section === "lyrics" && (
               <div>
-                <SectionTitle>{lang === "id" ? "Pengambilan Lirik" : "Fetching"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Mengambil lirik" : "Fetching"}</SectionTitle>
                 <SettingCard>
                   <ToggleRow
                     label={lang === "id" ? "Ambil lirik otomatis" : "Auto fetch lyrics"}
@@ -1501,13 +1447,13 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                     lang === "id" ? "Lyrics.ovh (teks biasa) — fallback terakhir" : "Lyrics.ovh (plain text) — last fallback",
                   ].map((item, i) => (
                     <div key={i} style={{ display: "flex", gap: 8, alignItems: "flex-start", marginBottom: i < 2 ? 6 : 0 }}>
-                      <span style={{ fontSize: 10, color: "#34D399", fontWeight: 700, flexShrink: 0, marginTop: 1, fontFamily: "monospace" }}>{i + 1}.</span>
+                      <span style={{ fontSize: 12, color: "var(--accent-light)", fontWeight: 700, flexShrink: 0, marginTop: 1, fontVariantNumeric: "tabular-nums" }}>{i + 1}.</span>
                       <p style={{ fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.4 }}>{item}</p>
                     </div>
                   ))}
                 </SettingCard>
 
-                <SectionTitle>{lang === "id" ? "Tampilan Lirik" : "Lyrics Display"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Tampilan lirik" : "Lyrics Display"}</SectionTitle>
                 <SettingCard>
                   <ExtendedLyricsSettings lang={lang} />
                 </SettingCard>
@@ -1517,7 +1463,7 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
             {/* ──────────────── NOTIFICATIONS ──────────────── */}
             {section === "notifications" && (
               <div>
-                <SectionTitle>{lang === "id" ? "Notifikasi OS" : "OS Notifications"}</SectionTitle>
+                <SectionTitle>{lang === "id" ? "Notifikasi sistem" : "OS Notifications"}</SectionTitle>
                 <SettingCard>
                   <ToggleRow
                     label={lang === "id" ? "Notifikasi saat ganti lagu" : "Track change notifications"}
@@ -1560,9 +1506,9 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                     desc={lang === "id" ? "Verifikasi bahwa izin sudah diberikan" : "Verify that permissions are granted"}
                     last
                   >
-                    <div style={{ display: "flex", gap: 7, alignItems: "center" }}>
+                    <div style={{ display: "flex", gap: 7, justifyContent: "flex-end", flexWrap: "wrap", alignItems: "center" }}>
                       <SmallBtn onClick={handleTestNotification}>
-                        🔔 {lang === "id" ? "Kirim Tes" : "Send Test"}
+                        {lang === "id" ? "Kirim Tes" : "Send Test"}
                       </SmallBtn>
                       {feedback && <span style={{ fontSize: 11, color: feedbackColor }}>{feedback.message}</span>}
                     </div>
@@ -1606,8 +1552,8 @@ export default function SettingsPanel({ onClose }: { onClose: () => void }) {
                             <kbd style={{
                               padding: "2px 6px", borderRadius: 4, fontSize: 10,
                               background: "var(--bg-base)", border: "1px solid var(--border-medium)",
-                              color: "var(--accent-light, #a78bfa)",
-                              fontFamily: "'Space Mono', monospace",
+                              color: "var(--accent-light)",
+                              fontFamily: "var(--font-data)",
                             }}>{k}</kbd>
                             {i < keys.length - 1 && <span style={{ fontSize: 9, color: "var(--text-faint)" }}>+</span>}
                           </span>
@@ -1694,7 +1640,7 @@ function AboutSection({ lang }: { lang: Lang }) {
         <p style={{ fontSize: 10, fontWeight: 700, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 6 }}>
           {lang === "id" ? "Lokasi Database" : "Database Location"}
         </p>
-        <p style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "'Space Mono', monospace", wordBreak: "break-all", lineHeight: 1.6, background: "var(--bg-muted)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", padding: "6px 8px" }}>
+        <p style={{ fontSize: 10, color: "var(--text-muted)", fontFamily: "var(--font-data)", wordBreak: "break-all", lineHeight: 1.6, background: "var(--bg-muted)", border: "1px solid var(--border-subtle)", borderRadius: "var(--radius-sm)", padding: "6px 8px" }}>
           {dbPath ?? (lang === "id" ? "Memuat…" : "Loading…")}
         </p>
         <p style={{ fontSize: 10, color: "var(--text-faint)", marginTop: 6, lineHeight: 1.5 }}>
@@ -1706,7 +1652,7 @@ function AboutSection({ lang }: { lang: Lang }) {
 
       <div style={{ display: "flex", gap: 8 }}>
         <SmallBtn onClick={openDbFolder}>
-          {lang === "id" ? "📂 Buka Folder Data" : "📂 Open Data Folder"}
+          {lang === "id" ? "Buka folder data" : "Open data folder"}
         </SmallBtn>
         <SmallBtn onClick={() => invoke("open_file_manager", { path: "." })}>
           {lang === "id" ? "Buka Folder App" : "Open App Folder"}

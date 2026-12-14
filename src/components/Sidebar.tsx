@@ -12,13 +12,14 @@
  *   [DESIGN] Collapse button lebih subtle dan proper
  */
 
-import { useState, useCallback, useMemo } from "react";
+import { useState, useCallback, useMemo, Fragment } from "react";
 import { usePlayerStore, useSettingsStore, useLibraryStore } from "../store";
 import BarVisualizer, { CircleVisualizer, WaveVisualizer } from "./Visualizer/BarVisualizer";
 import LyricsPanel from "./Lyrics/LyricsPanel";
 import CoverArt from "./CoverArt";
 import StarRating from "./StarRating";
 import { useLang } from "../lib/i18n";
+import { effectiveBitrateKbps } from "../lib/audioQuality";
 
 interface Props {
   onPlayPause: () => void;
@@ -51,7 +52,8 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
   }));
   const librarySongs = useLibraryStore(s => s.songs);
   const { visualizerType, setVisualizerType, showLyrics, toggleLyrics } = useSettingsStore();
-  const { t } = useLang();
+  const { t, lang } = useLang();
+  const L = (id: string, en: string) => (lang === "id" ? id : en);
   const [coverExpanded, setCoverExpanded] = useState(false);
 
   const song = useMemo(() => {
@@ -211,7 +213,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
               transform: isPlaying ? "scale(1.012)" : "scale(1)",
               transition: "transform 0.5s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.4s",
               boxShadow: isPlaying
-                ? "0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px rgba(124,58,237,0.2)"
+                ? "0 8px 32px rgba(0,0,0,0.6), 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent)"
                 : "0 4px 20px rgba(0,0,0,0.4)",
               cursor: song?.cover_art ? "zoom-in" : "default",
               position: "relative",
@@ -252,7 +254,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
             }}
             title={song?.title ?? ""}
           >
-            {song?.title ?? "No track selected"}
+            {song?.title ?? L("Belum ada lagu dipilih", "No track selected")}
           </div>
 
           {/* Artist */}
@@ -299,7 +301,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
               <button
                 key={type}
                 onClick={() => setVisualizerType(type)}
-                title={`${type} visualizer`}
+                title={`${L("Visualizer", "Visualizer")} ${type}`}
                 style={{
                   width: 26, height: 22, borderRadius: "var(--radius-sm)", fontSize: 11,
                   border: "1px solid",
@@ -362,7 +364,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
             onMouseEnter={e => { if (!showLyrics) e.currentTarget.style.borderColor = "var(--border-medium)"; }}
             onMouseLeave={e => { if (!showLyrics) e.currentTarget.style.borderColor = "var(--border)"; }}
           >
-            {showLyrics ? "♪ Hide Lyrics" : "♪ Show Lyrics"}
+            {showLyrics ? L("♪ Sembunyikan Lirik", "♪ Hide Lyrics") : L("♪ Tampilkan Lirik", "♪ Show Lyrics")}
           </button>
         </div>
 
@@ -384,7 +386,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
             position: "relative", zIndex: 2,
             display: "flex", flexDirection: "column", gap: 0,
             scrollbarWidth: "thin",
-            scrollbarColor: "rgba(124,58,237,0.25) transparent",
+            scrollbarColor: "color-mix(in srgb, var(--accent) 25%, transparent) transparent",
           }}>
             {song ? (
               <>
@@ -407,17 +409,17 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
                   border: "1px solid var(--border-subtle)",
                 }}>
                   {[
-                    { label: t.duration, value: formatDuration(displayDuration) },
-                    { label: t.format,   value: `${song.format ?? "—"} · ${formatBitrate(song.bitrate)}` },
-                    { label: t.bpm,      value: song.bpm ? `${Math.round(song.bpm)} BPM` : t.unknown },
+                    { label: t.duration, value: formatDuration(displayDuration), mono: true },
+                    { label: t.format,   value: `${song.format ?? "—"} · ${formatBitrate(effectiveBitrateKbps(song))}`, mono: true },
+                    { label: t.bpm,      value: song.bpm ? `${Math.round(song.bpm)} BPM` : t.unknown, mono: !!song.bpm },
                     { label: t.genre,    value: song.genre || t.unknown },
                     { label: t.year,     value: song.year?.toString() ?? "—" },
-                    { label: t.plays,    value: `${song.play_count ?? 0}` },
+                    { label: t.plays,    value: `${song.play_count ?? 0}`, mono: true },
                     { label: t.added,    value: song.date_added
-                        ? new Date(song.date_added).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+                        ? new Date(song.date_added).toLocaleDateString(lang === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year: "numeric" })
                         : "—" },
-                  ].map(({ label, value }, idx) => (
-                    <>
+                  ].map(({ label, value, mono }, idx) => (
+                    <Fragment key={label}>
                       <div key={`label-${label}`} style={{
                         padding: "6px 10px",
                         fontSize: 11, color: "var(--text-muted)",
@@ -433,12 +435,12 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
                         fontSize: 11, color: "var(--text-secondary)",
                         background: idx % 2 === 0 ? "var(--bg-overlay)" : "transparent",
                         borderBottom: idx < 6 ? "1px solid var(--border-subtle)" : "none",
-                        fontFamily: ["Duration","BPM","Plays","Format"].includes(label) ? "'Space Mono', monospace" : "inherit",
+                        fontFamily: mono ? "var(--font-data)" : "inherit",
                         overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
                       }}>
                         {value}
                       </div>
-                    </>
+                    </Fragment>
                   ))}
                 </div>
 
@@ -450,7 +452,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
                       textTransform: "uppercase", letterSpacing: "0.1em",
                       fontWeight: 700, marginBottom: 6,
                     }}>
-                      Up next
+                      {L("Berikutnya", "Up next")}
                     </p>
                     <div style={{
                       display: "flex", alignItems: "center", gap: 8,
@@ -480,11 +482,11 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
                     textTransform: "uppercase", letterSpacing: "0.1em",
                     fontWeight: 700, marginBottom: 5,
                   }}>
-                    File path
+                    {L("Lokasi file", "File path")}
                   </p>
                   <p style={{
                     fontSize: 10, color: "var(--text-muted)",
-                    fontFamily: "'Space Mono', monospace",
+                    fontFamily: "var(--font-data)",
                     wordBreak: "break-all", lineHeight: 1.6,
                     background: "var(--bg-overlay)",
                     border: "1px solid var(--border-subtle)",
@@ -503,7 +505,7 @@ export default function Sidebar({ onRating, collapsed = false, onToggleCollapse 
               }}>
                 <span style={{ fontSize: 28, opacity: 0.15 }}>♪</span>
                 <p style={{ fontSize: 12, color: "var(--text-faint)", textAlign: "center" }}>
-                  Select a track to begin
+                  {L("Pilih lagu untuk mulai", "Select a track to begin")}
                 </p>
               </div>
             )}

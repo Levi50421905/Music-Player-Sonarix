@@ -2,7 +2,7 @@
  * Onboarding.tsx — v2 (Design Fix)
  *
  * PERUBAHAN vs v1:
- *   [FIX] Semua hardcode hex (#070710, #0d0d1f, #9ca3af, #6b7280, #4b5563, #1a1a2e, #a78bfa, dll) → CSS variable
+ *   [FIX] Semua hardcode hex (#070710, #0d0d1f, #9ca3af, #6b7280, #4b5563, #1a1a2e, var(--accent-light), dll) → CSS variable
  *   [FIX] Emoji di tombol dihapus (📁 di "Pilih Folder") — tombol pakai SVG icon
  *   [FIX] Emoji dekoratif (🎉 di StepDone, format badges) dipertahankan karena bukan interaktif
  *   [FIX] Progress dots menggunakan accent color via CSS variable
@@ -80,7 +80,7 @@ export default function Onboarding({ onComplete }: Props) {
       position: "fixed", inset: 0, zIndex: 500,
       background: "var(--bg-base)",
       display: "flex", alignItems: "center", justifyContent: "center",
-      fontFamily: "'DM Sans', sans-serif",
+      fontFamily: "var(--font-body)",
       overflow: "hidden",
     }}>
       {/* Animated background orbs */}
@@ -93,7 +93,7 @@ export default function Onboarding({ onComplete }: Props) {
         border: "1px solid var(--accent-border)",
         borderRadius: "var(--radius-xl)",
         overflow: "hidden",
-        boxShadow: "0 32px 80px rgba(0,0,0,0.8), 0 0 0 1px rgba(124,58,237,0.1)",
+        boxShadow: "0 32px 80px rgba(0,0,0,0.8), 0 0 0 1px color-mix(in srgb, var(--accent) 10%, transparent)",
         backdropFilter: "blur(24px)",
         transform: mounted ? "translateY(0) scale(1)" : "translateY(20px) scale(0.97)",
         opacity: mounted ? 1 : 0,
@@ -160,7 +160,7 @@ function StepWelcome({
         transform: logoVisible ? "scale(1) rotate(0deg)" : "scale(0.5) rotate(-20deg)",
         opacity: logoVisible ? 1 : 0,
         transition: "all 0.6s cubic-bezier(0.34,1.56,0.64,1)",
-        boxShadow: "0 0 40px rgba(124,58,237,0.5), 0 0 80px rgba(236,72,153,0.2)",
+        boxShadow: "0 0 40px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 80px rgba(236,72,153,0.2)",
       }}>
         <img src="/sonarix_icon_1024.png" alt="Sonarix" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
       </div>
@@ -257,7 +257,7 @@ function StepPick({ onScan }: { onScan: () => void }) {
               background: "var(--bg-muted)",
               color: "var(--text-muted)",
               border: "1px solid var(--border)",
-              fontFamily: "'Space Mono', monospace",
+              fontFamily: "var(--font-data)",
             }}>
               {f}
             </span>
@@ -320,7 +320,7 @@ function StepScan({ progress }: { progress: { current: number; total: number; fi
       {progress.file && (
         <p style={{
           fontSize: 10, color: "var(--text-faint)",
-          fontFamily: "'Space Mono', monospace",
+          fontFamily: "var(--font-data)",
           overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
         }}>
           {progress.file}
@@ -386,7 +386,7 @@ function StepDone({ songs, onFinish }: { songs: Song[]; onFinish: () => void }) 
             background: "var(--bg-muted)",
             color: "var(--text-muted)",
             border: "1px solid var(--border)",
-            fontFamily: "'Space Mono', monospace",
+            fontFamily: "var(--font-data)",
           }}>
             {fmt} ×{count}
           </span>
@@ -415,7 +415,7 @@ const primaryBtn: React.CSSProperties = {
   cursor: "pointer",
   fontFamily: "inherit",
   letterSpacing: "-0.2px",
-  boxShadow: "0 4px 20px rgba(124,58,237,0.4)",
+  boxShadow: "0 4px 20px color-mix(in srgb, var(--accent) 40%, transparent)",
   transition: "transform 0.15s, box-shadow 0.15s",
   display: "flex",
   alignItems: "center",

@@ -15,7 +15,7 @@
 
 import { useEffect, useRef, useCallback, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { audioEngine, enqueueBgDecode } from "./lib/audioEngine";
+import { audioEngine, enqueueBgDecode, markNeedsDecode, prefetchTracks } from "./lib/audioEngine";
 import type { PreloadState } from "./lib/audioEngine";
 import {
   getDb, getAllSongs, setRating, recordPlay, getPlaylists, getSetting, getPlayHistory,
@@ -37,9 +37,8 @@ import { useFolderWatch } from "./lib/useFolderWatch";        // ← [NEW] sudah
 import { useLang } from "./lib/i18n";                         // ← [NEW] untuk label tab
 
 import Onboarding from "./components/Onboarding/Onboarding";
-import Sidebar from "./components/Sidebar";
+import NowPlayingPanel, { type PanelTab } from "./components/NowPlaying/NowPlayingPanel";
 import LibraryView from "./components/Library/LibraryView";
-import QueueSidePanel from "./components/Player/QueueSidePanel";
 import EqualizerView from "./components/Equalizer/EqualizerView";
 import PlaylistsView from "./components/Playlist/PlaylistsView";
 import SmartPlaylistView from "./components/Smart/SmartPlaylistView";
@@ -50,7 +49,7 @@ import ScanProgress, { EmptyLibraryState } from "./components/Library/ScanProgre
 import SettingsPanel from "./components/Settings/SettingsPanel";
 import FolderView from "./components/Library/FolderView";
 import FavoritesView from "./components/Library/FavoritesView";
-import CommandPalette from "./components/CommandPalette";
+import CommandPalette, { FOCUS_SEARCH_EVENT } from "./components/CommandPalette";
 import SleepTimerButton, { useSleepTimer, SleepTimerBanner } from "./components/Player/SleepTimer";
 import KeyboardCheatsheet from "./components/KeyboardCheatsheet";
 import ToastContainer, { toastSuccess, toastError, toastInfo } from "./components/Notification/ToastSystem";
@@ -59,14 +58,14 @@ import { useSystemIntegration } from "./hooks/useSystemIntegration";
 import { useSkipSilence } from "./hooks/useSkipSilence";
 import { useDynamicTheme } from "./hooks/useDynamicTheme";
 import NowPlayingFullscreen from "./components/Player/NowPlayingFullscreen";
-import { generateRadioQueue, pickRandomNextSong } from "./lib/radioEngine";
+import { generateRadioQueue } from "./lib/radioEngine";
 import { scrobbleTrack, updateNowPlaying } from "./lib/lastfm";
 import { hideAppSplash } from "./lib/appSplash";
 import { dismissNewTrack } from "./lib/newTrack";
 
 export type ActiveTab =
   | "home" | "library" | "favorites" | "albums" | "artists"
-  | "smart" | "queue" | "equalizer" | "playlists" | "folders";
+  | "smart" | "queue" | "equalizer" | "playlists" | "folders" | "settings";
 
 // ── SVG Icons (tidak berubah dari v9) ────────────────────────────────────────
 
@@ -198,40 +197,55 @@ useEffect(() => {
   // [KEY #3] i18n — Baca bahasa aktif agar tab nav bisa diterjemahkan
   // ═══════════════════════════════════════════════════════════════════════════
   const { lang, t } = useLang();
-  const { hiddenTabs, queuePanelPosition, defaultPlaybackSpeed: defaultSpeed } = useSettingsStore() as any;
+  const { hiddenTabs, defaultPlaybackSpeed: defaultSpeed, showLyrics } = useSettingsStore() as any;
 
-  const PRIMARY_TABS = [
-    { id: "home"      as ActiveTab, label: t.navHome,      icon: Icons.home },
-    { id: "library"   as ActiveTab, label: t.navLibrary,   icon: Icons.library },
-    { id: "favorites" as ActiveTab, label: t.navFavorites, icon: Icons.favorites },
-    { id: "albums"    as ActiveTab, label: t.navAlbums,    icon: Icons.albums },
-    { id: "artists"   as ActiveTab, label: t.navArtists,   icon: Icons.artists },
-    { id: "folders"   as ActiveTab, label: t.navFolders,   icon: Icons.folders },
-    { id: "smart"     as ActiveTab, label: t.navSmart,     icon: Icons.smart },
-  ].filter(tab => !(hiddenTabs ?? []).includes(tab.id));
-
-  const SECONDARY_TABS = [
-    { id: "equalizer" as ActiveTab, label: t.navEqualizer, icon: Icons.equalizer },
-    { id: "playlists" as ActiveTab, label: t.navPlaylists, icon: Icons.playlists },
-  ].filter(tab => !(hiddenTabs ?? []).includes(tab.id));
+  const L = (id: string, en: string) => (lang === "id" ? id : en);
+  type NavItem = { id: ActiveTab; label: string; icon: JSX.Element; count?: number };
+  const visible = (items: NavItem[]) => items.filter(tab => !(hiddenTabs ?? []).includes(tab.id));
+  // Beranda dan Pustaka selalu tampil, sisanya bisa disembunyikan di Pengaturan.
+  const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+    { label: L("Dengarkan", "Listen"), items: [
+      { id: "home",    label: t.navHome,    icon: Icons.home },
+      { id: "library", label: t.navLibrary, icon: Icons.library },
+      ...visible([{ id: "favorites", label: t.navFavorites, icon: Icons.favorites }]),
+    ] },
+    { label: L("Jelajahi", "Browse"), items: visible([
+      { id: "albums",  label: t.navAlbums,  icon: Icons.albums },
+      { id: "artists", label: t.navArtists, icon: Icons.artists },
+      { id: "folders", label: t.navFolders, icon: Icons.folders },
+    ]) },
+    { label: L("Koleksi & suara", "Collections & sound"), items: visible([
+      { id: "playlists", label: t.navPlaylists, icon: Icons.playlists },
+      { id: "smart",     label: t.navSmart,     icon: Icons.smart },
+      { id: "equalizer", label: t.navEqualizer, icon: Icons.equalizer },
+    ]) },
+  ];
 
   // ── State (tidak berubah dari v9) ─────────────────────────────────────────
   const [activeTab, setActiveTab]           = useState<ActiveTab>("home");
   const [tabTransition, setTabTransition]   = useState(false);
-  const [showSettings, setShowSettings]     = useState(false);
   const [showCheatsheet, setShowCheatsheet] = useState(false);
   const [onboarding, setOnboarding]         = useState<boolean | null>(null);
   const [preloadState, setPreloadState]     = useState<PreloadState>(null);
   const [playbackSpeed, setPlaybackSpeed]   = useState(defaultSpeed ?? 1);
   const [isDragOver, setIsDragOver]         = useState(false);
-  const [showQueuePanel, setShowQueuePanel] = useState(false);
-  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showNowPlaying, setShowNowPlaying] = useState(false);
   const [abLoop, setAbLoop] = useState<{ a: number | null; b: number | null }>({ a: null, b: null });
   const abLoopRef = useRef(abLoop);
   abLoopRef.current = abLoop;
   const [detailResetKey, setDetailResetKey] = useState({ albums: 0, artists: 0, folders: 0 });
   const queueRestoredRef = useRef(false);
+
+  const [panelTab, setPanelTab] = useState<PanelTab>("detail");
+  const [navMini, setNavMini] = useState(() => {
+    try { return localStorage.getItem("Sonarix-nav-mini") === "true"; } catch { return false; }
+  });
+  const toggleNavMini = useCallback(() => {
+    setNavMini(v => {
+      try { localStorage.setItem("Sonarix-nav-mini", String(!v)); } catch {}
+      return !v;
+    });
+  }, []);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem("Sonarix-sidebar-collapsed") === "true"; } catch { return false; }
@@ -265,12 +279,14 @@ useEffect(() => {
   setPlaylists,
   setLoading,
   setScanProgress,
-  isLoading
+  isLoading,
+  libraryLoaded,
+  setLibraryLoaded,
 } = useLibraryStore();
   const { eqGains, accentColor, toggleLyrics, crossfadeSec = 0, replayGainEnabled } = useSettingsStore() as any;
   const { openMini, closeMini, isMiniOpen } = useMiniPlayer();
 
-  const handleNextRef = useRef<() => void>(() => {});
+  const handleNextRef = useRef<(reason?: "user" | "auto") => void>(() => {});
   const handlePlayPauseRef = useRef<() => void>(() => {});
   const handlePrevRef = useRef<() => void>(() => {});
 
@@ -397,6 +413,7 @@ useEffect(() => {
         }
       } finally {
         setLoading(false);
+        setLibraryLoaded(true);
       }
     })();
   }, [onboarding]);
@@ -451,7 +468,7 @@ useEffect(() => {
       }
     });
     audioEngine.onLoadedMetadata(d => setDuration(d));
-    audioEngine.onEnded(() => handleNextRef.current());
+    audioEngine.onEnded(() => handleNextRef.current("auto"));
     audioEngine.onPreloadStateChange(s => setPreloadState(s));
     audioEngine.onError((path, message) => {
       // [FIX] Debounce: abaikan error yang terjadi dalam 3 detik dari error sebelumnya
@@ -475,7 +492,7 @@ useEffect(() => {
       }
 
       // Auto-skip ke lagu berikutnya setelah delay
-      setTimeout(() => { handleNextRef.current(); }, 2000);
+      setTimeout(() => { handleNextRef.current("auto"); }, 2000);
     });
   }, []);
 
@@ -496,6 +513,7 @@ useEffect(() => {
     });
   }, []);
 
+  const tabContentRef = useRef<HTMLDivElement>(null);
   const switchTab = useCallback((tab: ActiveTab) => {
     if (tab === activeTab) {
       if (tab === "albums") setDetailResetKey(k => ({ ...k, albums: k.albums + 1 }));
@@ -507,10 +525,27 @@ useEffect(() => {
     setTimeout(() => {
       setActiveTab(tab);
       setTabTransition(false);
+      // Halaman baru selalu mulai dari atas, bukan di posisi scroll halaman sebelumnya.
+      tabContentRef.current?.scrollTo({ top: 0 });
     }, 80);
   }, [activeTab]);
 
   const queueCount = Array.isArray(unifiedQueue) ? unifiedQueue.length : 0;
+
+  // Antrian kini tab di panel kanan. Toggle: buka panel di tab Antrian, atau
+  // kembali ke Detail kalau Antrian sudah terlihat.
+  const queuePanelOpen = !sidebarCollapsed && panelTab === "queue" && !showLyrics;
+  const toggleQueue = useCallback(() => {
+    if (queuePanelOpen) { setPanelTab("detail"); return; }
+    if (useSettingsStore.getState().showLyrics) useSettingsStore.getState().toggleLyrics();
+    setPanelTab("queue");
+    if (sidebarCollapsed) toggleSidebar();
+  }, [queuePanelOpen, sidebarCollapsed, toggleSidebar]);
+
+  const allNavItems = NAV_GROUPS.flatMap(g => g.items);
+  const activeTabLabel = allNavItems.find(i => i.id === activeTab)?.label
+    ?? ({ equalizer: t.navEqualizer, playlists: t.navPlaylists, smart: t.navSmart, favorites: t.navFavorites, albums: t.navAlbums, artists: t.navArtists, folders: t.navFolders, settings: t.navSettings } as Record<string, string>)[activeTab]
+    ?? "Sonarix";
 
   const playSong = useCallback(async (song: Song) => {
     errorSkipCountRef.current = 0;
@@ -520,6 +555,12 @@ useEffect(() => {
     try {
       await audioEngine.play(song.path);
       applyPendingSeek(song);
+      // Siapkan lagu sebelum & sesudahnya supaya next/prev langsung bunyi.
+      const st = usePlayerStore.getState();
+      prefetchTracks([
+        ...st.getUpNext(2).map(u => u.song.path),
+        st.playContext[st.contextIndex - 1]?.path,
+      ]);
       // [FIX BUG 4] Set playbackRate on both slots — active slot may be elA or elB
       const elA = (audioEngine as any).elA as HTMLAudioElement | null;
       const elB = (audioEngine as any).elB as HTMLAudioElement | null;
@@ -534,6 +575,12 @@ useEffect(() => {
       toastError("Failed to play track");
     }
   }, [playbackSpeed]);
+
+  // Codec yang tidak didukung WebView (ALAC) langsung di-decode tanpa dicoba dulu.
+  useEffect(() => {
+    if (!Array.isArray(songs)) return;
+    for (const s of songs) if (s.format?.toUpperCase() === "ALAC") markNeedsDecode(s.path);
+  }, [songs]);
 
   usePlaybackPersist({
     isLibraryReady: !isLoading && songs.length > 0,
@@ -575,35 +622,49 @@ useEffect(() => {
 
   maybeRecordPlayRef.current = maybeRecordPlay;
 
+  /** Putar sebuah konteks (folder/album/playlist…). index < 0 = mulai dari lagu acak. */
   const playList = useCallback((list: Song[], index = 0, contextName = "") => {
     if (!Array.isArray(list) || list.length === 0) return;
-    const safeIndex = Math.max(0, Math.min(index, list.length - 1));
-    setPlayContext(list, safeIndex, contextName);
-    playSong(list[safeIndex]);
-    const nextSong = list[safeIndex + 1];
-    if (nextSong?.path) audioEngine.preloadNext(nextSong.path).catch(() => {});
+    const startIdx = index < 0 ? -1 : Math.max(0, Math.min(index, list.length - 1));
+    setPlayContext(list, startIdx, contextName);
+    const st = usePlayerStore.getState();
+    const start = st.currentSong ?? list[0];
+    playSong(start);
+    const upcoming = st.getUpNext(4).map(u => u.song);
+    if (upcoming[0]?.path) audioEngine.preloadNext(upcoming[0].path).catch(() => {});
     if ("requestIdleCallback" in window) {
       (window as any).requestIdleCallback(() => {
-        list.slice(safeIndex + 2, safeIndex + 5).forEach(s => enqueueBgDecode(s.path));
+        upcoming.slice(1).forEach(s => enqueueBgDecode(s.path));
       }, { timeout: 3000 });
     }
   }, [playSong]);
 
-  const handleNext = useCallback(() => {
+  /**
+   * reason "auto" = lagu selesai sendiri (ulang-satu berlaku);
+   * reason "user" = tombol/pintasan berikutnya (selalu maju).
+   */
+  const handleNext = useCallback((reason: "user" | "auto" = "user") => {
     if (currentSong) maybeRecordPlay(currentSong);
-    if (shouldPauseAfterSong()) {
+    if (reason === "auto" && shouldPauseAfterSong()) {
       audioEngine.pause();
       setIsPlaying(false);
       toastInfo("Sleep timer: music paused after song");
       return;
     }
-    const result = nextTrack();
+    const result = nextTrack(reason);
     if (result) {
+      if (reason === "auto" && result.song.id === currentSong?.id && usePlayerStore.getState().repeatMode === "repeat_one") {
+        audioEngine.seek(0);
+        audioEngine.resume();
+        setIsPlaying(true);
+        return;
+      }
       playSong(result.song);
       return;
     }
-    const { queueEndBehavior, radioSource, radioSmartEnabled, autoMixOnQueueEnd } = useSettingsStore.getState() as any;
-    const { playContext, contextName, history, currentSong: cs, repeatMode } = usePlayerStore.getState();
+    // Konteks (folder/album/playlist…) habis dan tidak diulang.
+    const { queueEndBehavior, radioSource, radioSmartEnabled } = useSettingsStore.getState() as any;
+    const { playContext, contextName, history, currentSong: cs } = usePlayerStore.getState();
     if (queueEndBehavior === "loop" && playContext.length > 0) {
       playList(playContext, 0, contextName || "Queue");
       return;
@@ -621,13 +682,11 @@ useEffect(() => {
         return;
       }
     }
-    const repeatActive = repeatMode === "repeat_one" || repeatMode === "repeat_all" || repeatMode === "repeat_category";
-    if (autoMixOnQueueEnd !== false && !repeatActive && songs.length > 0) {
-      const random = pickRandomNextSong(songs, cs, history);
-      if (random) {
-        playSong(random);
-        return;
-      }
+    // Berhenti di akhir konteks. Tombol berikutnya di lagu terakhir tidak
+    // memotong lagu yang sedang diputar.
+    if (reason === "user") {
+      toastInfo(L(`Akhir dari ${contextName || "antrian"}`, `End of ${contextName || "queue"}`));
+      return;
     }
     setIsPlaying(false);
     audioEngine.stop();
@@ -635,12 +694,12 @@ useEffect(() => {
 
   handleNextRef.current = handleNext;
 
+  // Lebih dari 3 detik → ulang lagu ini; kalau tidak → lagu yang didengar sebelumnya.
   const handlePrev = useCallback(() => {
-    if (audioEngine.currentTime > 3) audioEngine.seek(0);
-    else {
-      const prev = prevTrack();
-      if (prev) playSong(prev);
-    }
+    if (audioEngine.currentTime > 3) { audioEngine.seek(0); return; }
+    const prev = prevTrack();
+    if (prev) playSong(prev);
+    else audioEngine.seek(0);
   }, [prevTrack, playSong]);
 
   const handlePlayPause = useCallback(async () => {
@@ -763,7 +822,7 @@ useEffect(() => {
     isInitialized.current = true;
   }, []);
 
-  useMiniPlayerCommands({ onPlayPause: handlePlayPause, onNext: handleNext, onPrev: handlePrev });
+  useMiniPlayerCommands({ onPlayPause: handlePlayPause, onNext: () => handleNext("user"), onPrev: handlePrev });
 
 useEffect(() => {
   if (!(window as any).__TAURI_INTERNALS__) return () => {};
@@ -772,7 +831,7 @@ useEffect(() => {
 
   (async () => {
     uns.push(await listen("media:playpause", handlePlayPause));
-    uns.push(await listen("media:next", handleNext));
+    uns.push(await listen("media:next", () => handleNext("user")));
     uns.push(await listen("media:prev", handlePrev));
   })();
 
@@ -781,29 +840,25 @@ useEffect(() => {
 
   useKeyboardShortcuts({
   onPlayPause: handlePlayPause,
-  onNext: handleNext,
+  onNext: () => handleNext("user"),
   onPrev: handlePrev,
   onRating: (songId: number, stars: number) => handleRating(songId, stars),
   onToggleShuffle: () => {
       cycleShuffleMode();
       const { shuffleMode: ns } = usePlayerStore.getState();
-      const labels: Record<string, string> = {
-        off: "Shuffle off", all: "Shuffle on",
-        songs: "Shuffle songs", songs_and_categories: "Shuffle all",
-      };
-      toastInfo(labels[ns] ?? "Shuffle");
+      toastInfo(ns === "off" ? L("Acak mati", "Shuffle off") : L("Acak di dalam konteks ini", "Shuffle within this context"));
     },
     onCycleRepeat: cycleRepeatMode,
     onToggleMini: () => isMiniOpen() ? closeMini() : openMini(),
     onToggleLyrics: toggleLyrics,
-    onOpenSettings: () => setShowSettings(s => !s),
+    onOpenSettings: () => switchTab("settings"),
     onFocusSearch: () => {
       switchTab("library");
       setTimeout(() => searchInputRef.current?.focus(), 50);
     },
     onOpenSleepTimer: () => startSleep(15),
-    onOpenCommandPalette: () => setShowCommandPalette(true),
-    onToggleQueue: () => setShowQueuePanel(v => !v),
+    onOpenCommandPalette: () => window.dispatchEvent(new Event(FOCUS_SEARCH_EVENT)),
+    onToggleQueue: toggleQueue,
     onToggleCheatsheet: () => setShowCheatsheet(s => !s),
     onToggleFullscreen: () => setShowNowPlaying(v => !v),
   });
@@ -823,13 +878,13 @@ useEffect(() => {
       {isDragOver && (
         <div style={{
           position: "fixed", inset: 0, zIndex: 9998,
-          background: "rgba(124,58,237,0.12)",
-          border: "2px dashed rgba(124,58,237,0.5)",
+          background: "color-mix(in srgb, var(--accent) 12%, transparent)",
+          border: "2px dashed color-mix(in srgb, var(--accent) 50%, transparent)",
           display: "flex", alignItems: "center", justifyContent: "center",
           flexDirection: "column", gap: 12, pointerEvents: "none",
         }}>
           <div style={{ fontSize: 40, opacity: 0.7 }}>♫</div>
-          <p style={{ fontSize: 15, fontWeight: 600, color: "#a78bfa" }}>Drop to add to library</p>
+          <p style={{ fontSize: 15, fontWeight: 600, color: "var(--accent-light)" }}>Drop to add to library</p>
           <p style={{ fontSize: 12, color: "var(--text-muted)" }}>MP3, FLAC, WAV, OGG and more</p>
         </div>
       )}
@@ -837,112 +892,97 @@ useEffect(() => {
       <ScanProgress />
       <ToastContainer />
       <KeyboardCheatsheet open={showCheatsheet} onClose={() => setShowCheatsheet(false)} />
-      {showSettings && <SettingsPanel onClose={() => setShowSettings(false)} />}
 
-      <div className="layout">
-        <Sidebar
-          onPlayPause={handlePlayPause}
-          onRating={handleRating}
-          collapsed={sidebarCollapsed}
-          onToggleCollapse={toggleSidebar}
-        />
-
-        <div className="content">
-          {/* ── Tab Navigation ── */}
-          <nav className="tab-nav">
-            {/* Logo */}
-            <div className="logo">
-              <img className="logo-icon" src="/sonarix_icon_1024.png" alt="Sonarix" />
-              <span className="logo-text">Sonarix</span>
-            </div>
-
-            {/* Primary tabs */}
-            <div className="tabs">
-              {PRIMARY_TABS.map(tab => (
-                <button
-                  key={tab.id}
-                  className={`tab-btn ${activeTab === tab.id ? "active" : ""}`}
-                  onClick={() => switchTab(tab.id)}
-                  title={tab.label}
-                >
-                  {tab.icon}
-                  <span className="tab-label">{tab.label}</span>
-                </button>
-              ))}
-            </div>
-
-            {/* Toolbar right */}
-            <div className="toolbar">
-              {/* Secondary tabs */}
-              <div className="secondary-tabs">
-                {SECONDARY_TABS.map(tab => (
-                  <button
-                    key={tab.id}
-                    className={`secondary-tab-btn ${activeTab === tab.id ? "active" : ""}`}
-                    onClick={() => switchTab(tab.id)}
-                    title={tab.label}
-                  >
-                    {tab.icon}
-                    <span className="secondary-tab-label">{tab.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              <div className="nav-divider" />
-
-              <button
-                className={`icon-btn ${showQueuePanel ? "active" : ""}`}
-                onClick={() => setShowQueuePanel(v => !v)}
-                title={t.queueTitle}
-                style={{ position: "relative" }}
-              >
-                {Icons.queue}
-                {queueCount > 0 && (
-                  <span style={{
-                    position: "absolute", top: -4, right: -4,
-                    minWidth: 16, height: 16, padding: "0 4px",
-                    borderRadius: 8, fontSize: 9, fontWeight: 700,
-                    background: "var(--accent)", color: "white",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontFamily: "monospace",
-                  }}>
-                    {queueCount > 99 ? "99+" : queueCount}
-                  </span>
-                )}
-              </button>
-
-              <SleepTimerButton
-                timer={sleepTimer}
-                onStart={startSleep}
-                onClear={clearSleep}
-                onPauseAfterSong={startPauseAfterSong}
-              />
-
-              <button className="icon-btn" onClick={handleScanFolder} title="Scan folder">
-                {Icons.scan}
-              </button>
-              <button className="icon-btn" onClick={handleAddFiles} title="Add files">
-                {Icons.plus}
-              </button>
-              <button className="icon-btn" onClick={() => isMiniOpen() ? closeMini() : openMini()} title="Mini player (Ctrl+M)">
-                {Icons.mini}
-              </button>
-              <button className="icon-btn" onClick={() => setShowCheatsheet(s => !s)} title="Keyboard shortcuts">
-                {Icons.keyboard}
-              </button>
-              <button className="icon-btn" onClick={() => setShowSettings(true)} title="Settings (Ctrl+,)">
-                {Icons.settings}
-              </button>
-            </div>
-          </nav>
-
-          {/* Tab content */}
-          <div
-            className="tab-content"
-            style={{ opacity: tabTransition ? 0 : 1, transition: "opacity 0.08s ease" }}
+      <nav className={`nav-rail ${navMini ? "is-mini" : ""}`} aria-label={L("Navigasi utama", "Main navigation")}>
+        <div className="nav-brand">
+          <img src="/sonarix_icon_1024.png" alt="" />
+          {!navMini && <span>Sonarix</span>}
+          <button
+            className="nav-collapse"
+            onClick={toggleNavMini}
+            title={navMini ? L("Lebarkan menu", "Expand menu") : L("Ciutkan menu", "Collapse menu")}
+            aria-label={navMini ? L("Lebarkan menu", "Expand menu") : L("Ciutkan menu", "Collapse menu")}
           >
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><path d="M6 2.5v11"/></svg>
+          </button>
+        </div>
+
+        {NAV_GROUPS.map(group => group.items.length > 0 && (
+          <div key={group.label} role="group" aria-label={group.label}>
+            <div className="nav-group-label">{group.label}</div>
+            {group.items.map(tab => (
+              <button
+                key={tab.id}
+                className={`nav-item ${activeTab === tab.id ? "active" : ""}`}
+                onClick={() => switchTab(tab.id)}
+                title={navMini ? tab.label : undefined}
+                aria-current={activeTab === tab.id ? "page" : undefined}
+              >
+                {tab.icon}
+                <span className="nav-text">{tab.label}</span>
+                {tab.count != null && tab.count > 0 && <span className="nav-count">{tab.count}</span>}
+              </button>
+            ))}
+          </div>
+        ))}
+
+        <div className="nav-spacer" />
+        <button className="nav-item" onClick={handleScanFolder} title={navMini ? L("Pindai folder", "Scan folder") : undefined}>
+          {Icons.scan}<span className="nav-text">{L("Pindai folder", "Scan folder")}</span>
+        </button>
+        <button className="nav-item" onClick={handleAddFiles} title={navMini ? L("Tambah file", "Add files") : undefined}>
+          {Icons.plus}<span className="nav-text">{L("Tambah file", "Add files")}</span>
+        </button>
+        <button className={`nav-item ${activeTab === "settings" ? "active" : ""}`} onClick={() => switchTab("settings")} aria-current={activeTab === "settings" ? "page" : undefined} title={navMini ? L("Pengaturan", "Settings") : undefined}>
+          {Icons.settings}<span className="nav-text">{L("Pengaturan", "Settings")}</span>
+        </button>
+      </nav>
+
+      <main className="main-area">
+        <header className="topbar">
+          <h1 className="topbar-title">{activeTabLabel}</h1>
+          <CommandPalette
+            songs={songs}
+            onPlay={(song, list) => {
+              const idx = list.findIndex(s => s.id === song.id);
+              playList(list, idx >= 0 ? idx : 0, "Pencarian");
+            }}
+            onNavigate={navigateTab}
+            onPlayList={(list, idx, name) => playList(list, idx, name)}
+            onOpenSettings={() => switchTab("settings")}
+          />
+          <div className="topbar-tools">
+            {([
+              [() => (isMiniOpen() ? closeMini() : openMini()), Icons.mini, L("Mini player (Ctrl+M)", "Mini player (Ctrl+M)")],
+              [() => setShowCheatsheet(s => !s), Icons.keyboard, L("Pintasan keyboard (?)", "Keyboard shortcuts (?)")],
+            ] as const).map(([onClick, icon, label]) => (
+              <button key={label} className="icon-btn" onClick={onClick} title={label} aria-label={label}>
+                {icon}
+              </button>
+            ))}
+          </div>
+        </header>
+
+        <div
+          ref={tabContentRef}
+          className={`tab-content${activeTab === "settings" ? " is-fill" : ""}`}
+          style={{ opacity: tabTransition ? 0 : 1, transition: "opacity 0.08s ease" }}
+        >
+            {!libraryLoaded ? (
+              <div className="library-loading" role="status" aria-live="polite">
+                <span className="library-loading-bar" />
+                <span>{L("Membuka pustaka…", "Opening your library…")}</span>
+              </div>
+            ) : <>
+            {activeTab === "settings" && <SettingsPanel />}
+
             {activeTab === "home" && (
-              <Dashboard onPlay={playList} onRating={handleRating} onScanFolder={handleScanFolder} />
+              <Dashboard
+                onPlay={playList}
+                onRating={handleRating}
+                onScanFolder={handleScanFolder}
+                onResume={() => { if (!isPlaying) handlePlayPause(); }}
+              />
             )}
 
             {activeTab === "library" && (
@@ -952,16 +992,9 @@ useEffect(() => {
                 <LibraryView
                   onPlay={(song, contextList) => {
                     if (contextList && contextList.length > 0) {
+                      // Seluruh daftar yang terlihat (hasil filter/urut) jadi konteks.
                       const idx = contextList.findIndex(s => s.id === song.id);
-                      const MAX_CTX = 300;
-                      if (contextList.length > MAX_CTX && idx >= 0) {
-                        const start = Math.max(0, idx - 50);
-                        const end = Math.min(contextList.length, start + MAX_CTX);
-                        const slice = contextList.slice(start, end);
-                        playList(slice, idx - start, "Library");
-                      } else {
-                        playList(contextList, idx >= 0 ? idx : 0, "Library");
-                      }
+                      playList(contextList, idx >= 0 ? idx : 0, L("Pustaka", "Library"));
                     } else {
                       playList([song], 0);
                     }
@@ -980,46 +1013,38 @@ useEffect(() => {
               <FavoritesView onPlay={playList} onRating={handleRating} />
             )}
 
-            {activeTab === "albums"  && <AlbumView onPlay={(list, idx) => playList(list, idx ?? 0, "Album")} resetKey={detailResetKey.albums} />}
-            {activeTab === "artists" && <ArtistView onPlay={(list, idx) => playList(list, idx ?? 0, "Artist")} resetKey={detailResetKey.artists} />}
+            {activeTab === "albums"  && <AlbumView onPlay={(list, idx, name) => playList(list, idx ?? 0, name ?? "Album")} resetKey={detailResetKey.albums} />}
+            {activeTab === "artists" && <ArtistView onPlay={(list, idx, name) => playList(list, idx ?? 0, name ?? L("Artis", "Artist"))} resetKey={detailResetKey.artists} />}
             {activeTab === "folders" && <FolderView onPlay={(list, idx, folderName) => playList(list, idx ?? 0, folderName ?? "Folder")} resetKey={detailResetKey.folders} />}
-            {activeTab === "smart"   && <SmartPlaylistView onPlay={(list, idx) => playList(list, idx ?? 0, "Smart")} />}
+            {activeTab === "smart"   && <SmartPlaylistView onPlay={(list, idx, name) => playList(list, idx ?? 0, name ?? "Cerdas")} />}
             {activeTab === "equalizer" && <EqualizerView />}
             {activeTab === "playlists" && (
               <PlaylistsView
-                onPlay={song => playSong(song)}
-                onPlayAll={songs => playList(songs, 0, "Playlist")}
+                onPlayList={(list, idx, name) => playList(list, idx, name)}
               />
             )}
+            </>}
           </div>
 
-          <QueueSidePanel
-            open={showQueuePanel}
-            onClose={() => setShowQueuePanel(false)}
-            queueCount={queueCount}
-            position={queuePanelPosition ?? "right"}
-            onPlay={song => playSong(song)}
-            onPlayFromQueue={(list, idx, name) => playList(list, idx, name)}
-          />
-        </div>
-      </div>
+        </main>
 
-      <CommandPalette
-        open={showCommandPalette}
-        onClose={() => setShowCommandPalette(false)}
-        songs={songs}
-        onPlay={(song, list) => {
-          const idx = list.findIndex(s => s.id === song.id);
-          playList(list, idx >= 0 ? idx : 0, "Search");
-        }}
-        onNavigate={navigateTab}
+      <NowPlayingPanel
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebar}
+        tab={panelTab}
+        onTabChange={setPanelTab}
+        onRating={handleRating}
+        onPlay={song => playSong(song)}
+        onPlayFromQueue={(list, idx, name) => playList(list, idx, name)}
+        onOpenFullscreen={() => setShowNowPlaying(true)}
       />
+
 
       <NowPlayingFullscreen
         open={showNowPlaying}
         onClose={() => setShowNowPlaying(false)}
         onPlayPause={handlePlayPause}
-        onNext={handleNext}
+        onNext={() => handleNext("user")}
         onPrev={handlePrev}
         progress={progress}
         isPlaying={isPlaying}
@@ -1027,7 +1052,7 @@ useEffect(() => {
 
       <PlayerBarV2
         onPlayPause={handlePlayPause}
-        onNext={handleNext}
+        onNext={() => handleNext("user")}
         onPrev={handlePrev}
         onRating={handleRating}
         preloadState={preloadState}
@@ -1040,6 +1065,16 @@ useEffect(() => {
         onSetAbB={handleSetAbB}
         onClearAb={handleClearAb}
         onOpenFullscreen={() => setShowNowPlaying(true)}
+        queueOpen={queuePanelOpen}
+        onToggleQueue={toggleQueue}
+        sleepSlot={
+          <SleepTimerButton
+            timer={sleepTimer}
+            onStart={startSleep}
+            onClear={clearSleep}
+            onPauseAfterSong={startPauseAfterSong}
+          />
+        }
       />
     </div>
   );

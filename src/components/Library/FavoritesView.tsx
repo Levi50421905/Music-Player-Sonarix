@@ -9,16 +9,19 @@ import { useLibraryStore, usePlayerStore } from "../../store";
 import CoverArt from "../CoverArt";
 import TagEditorModal from "./TagEditorModal";
 import { useLang } from "../../lib/i18n";
+import PlayActions from "../PlayActions";
+import { SearchField, EmptyState, PageIcons } from "../ui/Page";
+import CoverMosaic from "../ui/CoverMosaic";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 interface Props {
-  onPlay: (songs: Song[], index?: number) => void;
+  onPlay: (songs: Song[], index?: number, contextName?: string) => void;
   onRating?: (songId: number, stars: number) => void;
 }
 
 export default function FavoritesView({ onPlay }: Props) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { setSongs } = useLibraryStore() as any;
   const { currentSong } = usePlayerStore();
   const [loved, setLoved] = useState<Song[]>([]);
@@ -46,18 +49,22 @@ export default function FavoritesView({ onPlay }: Props) {
     setLoved(prev => prev.filter(s => s.id !== song.id));
   };
 
+  const L = (id: string, en: string) => (lang === "id" ? id : en);
+  const totalMin = Math.round(loved.reduce((a, x) => a + (x.duration || 0), 0) / 60);
+  const artistCount = new Set(loved.map(s => s.artist).filter(Boolean)).size;
+  // Kotak saring baru berguna kalau daftarnya cukup panjang.
+  const showSearch = loved.length > 8;
+
   if (loved.length === 0) {
     return (
-      <div style={{ textAlign: "center", padding: "48px 20px", color: "var(--text-muted)" }}>
-        <div style={{ fontSize: 40, marginBottom: 12 }}>♡</div>
-        <h3 style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", marginBottom: 8 }}>{t.noFavorites}</h3>
-        <p style={{ fontSize: 13 }}>{t.noFavoritesHint}</p>
-      </div>
+      <EmptyState icon={PageIcons.heart(36)} title={t.noFavorites}>
+        {t.noFavoritesHint}
+      </EmptyState>
     );
   }
 
   return (
-    <div>
+    <div className="page">
       {editSong && (
         <TagEditorModal
           song={editSong}
@@ -69,59 +76,67 @@ export default function FavoritesView({ onPlay }: Props) {
         />
       )}
 
-      <div style={{ marginBottom: 14 }}>
-        <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)" }}>{t.favoritesTitle}</h3>
-        <p style={{ fontSize: 12, color: "var(--text-muted)" }}>{filtered.length} lagu</p>
-      </div>
-
-      <input
-        value={search}
-        onChange={e => setSearch(e.target.value)}
-        placeholder={t.searchFavorites}
-        style={{
-          width: "100%", padding: "8px 12px", marginBottom: 12,
-          background: "var(--bg-overlay)", border: "1px solid var(--border)",
-          borderRadius: 8, color: "var(--text-primary)", fontSize: 13, fontFamily: "inherit",
-        }}
-      />
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
-        <button onClick={() => onPlay(filtered, 0)} style={{
-          padding: "7px 14px", borderRadius: 8, fontSize: 12, fontWeight: 600,
-          background: "linear-gradient(135deg, var(--accent), #EC4899)",
-          border: "none", color: "white", cursor: "pointer", fontFamily: "inherit",
-        }}>{t.playAll}</button>
-      </div>
-
-      {filtered.map((song, i) => (
-        <div
-          key={song.id}
-          onClick={() => onPlay(filtered, i)}
-          style={{
-            display: "flex", alignItems: "center", gap: 11, padding: "8px 8px",
-            borderRadius: 8, cursor: "pointer",
-            background: currentSong?.id === song.id ? "var(--accent-dim)" : "transparent",
-          }}
-        >
-          <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={40} />
-          <div style={{ flex: 1, overflow: "hidden" }}>
-            <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {song.title}
-            </div>
-            <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{song.artist}</div>
+      <div className="detail-hero">
+        <CoverMosaic songs={loved} fallback={PageIcons.heart(44)} />
+        <div className="detail-text">
+          <span className="detail-kicker">{L("Koleksi", "Collection")}</span>
+          <h2 className="detail-title">{L("Lagu yang kamu sukai", "Songs you love")}</h2>
+          <span className="detail-meta">
+            {loved.length} {L("lagu", "songs")}
+            {artistCount > 1 ? ` · ${artistCount} ${L("artis", "artists")}` : ""}
+            {` · ${totalMin} ${L("menit", "min")}`}
+          </span>
+          <div className="detail-actions">
+            <PlayActions songs={filtered} contextName={t.navFavorites} onPlay={onPlay} />
           </div>
-          <span style={{ fontSize: 11, color: "var(--text-faint)", fontFamily: "monospace" }}>{fmt(song.duration)}</span>
-          <button
-            onClick={e => { e.stopPropagation(); setEditSong(song); }}
-            title="Edit metadata"
-            style={{ background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 14 }}
-          >✎</button>
-          <button
-            onClick={e => { e.stopPropagation(); handleUnlove(song); }}
-            style={{ background: "none", border: "none", cursor: "pointer", color: "#EC4899", fontSize: 14 }}
-          >♥</button>
         </div>
-      ))}
+      </div>
+
+      {showSearch && (
+        <div className="toolbar">
+          <SearchField value={search} onChange={setSearch} placeholder={L("Saring favorit…", "Filter favorites…")} />
+          {search && <span className="count-note"><strong>{filtered.length}</strong> {L("dari", "of")} {loved.length}</span>}
+        </div>
+      )}
+
+      {filtered.length === 0 ? (
+        <EmptyState icon={PageIcons.search(30)} title={L("Tidak ada yang cocok", "No matches")}>
+          {L(`Tidak ada favorit yang cocok dengan "${search}".`, `No favorites match "${search}".`)}
+        </EmptyState>
+      ) : (
+        <div className="track-list">
+          {filtered.map((song, i) => (
+            <div
+              key={song.id}
+              className={`track-row${currentSong?.id === song.id ? " is-current" : ""}`}
+              onClick={() => onPlay(filtered, i, t.navFavorites)}
+            >
+              <span className="track-num">{i + 1}</span>
+              <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={40} />
+              <div className="track-text">
+                <span className="track-title">{song.title}</span>
+                <span className="track-sub">{[song.artist, song.album].filter(Boolean).join(" — ")}</span>
+              </div>
+              <div className="track-actions">
+                <button className="track-icon-btn" onClick={e => { e.stopPropagation(); setEditSong(song); }} title={L("Ubah info lagu", "Edit song info")} aria-label={L("Ubah info lagu", "Edit song info")}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                </button>
+              </div>
+              <button className="track-icon-btn is-on" onClick={e => { e.stopPropagation(); handleUnlove(song); }} title={L("Hapus dari favorit", "Remove from favorites")} aria-label={L("Hapus dari favorit", "Remove from favorites")}>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z" /></svg>
+              </button>
+              <span className="track-meta">{fmt(song.duration)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {loved.length < 6 && !search && (
+        <p className="home-empty-note" style={{ marginTop: 18 }}>
+          {L("Tekan ♡ pada lagu di Pustaka atau di panel kanan untuk menambahkannya ke sini.",
+             "Press ♡ on any song in the Library or the right panel to add it here.")}
+        </p>
+      )}
     </div>
   );
 }

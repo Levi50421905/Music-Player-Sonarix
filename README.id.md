@@ -26,8 +26,8 @@
 
 | Installer | Tipe | Rekomendasi |
 |-----------|------|-------------|
-| [Sonarix_1.2.3_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v1.2.3/Sonarix_1.2.3_x64-setup.exe) | Installer NSIS | ✅ Untuk kebanyakan pengguna |
-| [Sonarix_1.2.3_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v1.2.3/Sonarix_1.2.3_x64_en-US.msi) | Paket MSI | Untuk deployment enterprise / IT |
+| [Sonarix_2.0.0_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.0/Sonarix_2.0.0_x64-setup.exe) | Installer NSIS | ✅ Untuk kebanyakan pengguna |
+| [Sonarix_2.0.0_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.0/Sonarix_2.0.0_x64_en-US.msi) | Paket MSI | Untuk deployment enterprise / IT |
 
 > **Khusus Windows** — dukungan macOS dan Linux direncanakan di rilis mendatang.
 
@@ -65,12 +65,12 @@
 ## 📦 Instalasi
 
 ### Opsi 1 — Installer NSIS (Rekomendasi)
-1. Download `Sonarix_1.2.3_x64-setup.exe`
+1. Download `Sonarix_2.0.0_x64-setup.exe`
 2. Jalankan installer dan ikuti wizard setup
 3. Buka **Sonarix** dari Start Menu atau shortcut Desktop
 
 ### Opsi 2 — Paket MSI
-1. Download `Sonarix_1.2.3_x64_en-US.msi`
+1. Download `Sonarix_2.0.0_x64_en-US.msi`
 2. Jalankan file `.msi`
 3. Ikuti prompt Windows Installer
 
@@ -110,7 +110,19 @@ Tanpa telemetri. Tanpa akun. Tanpa langganan.
 
 ## 📋 Changelog
 
-### v1.2.3 — Rilis Terbaru
+### v2.0.0 — Rilis Terbaru
+
+- **Tampilan baru "Obi"** — font baru, jarak dan warna seragam, label sentence case, dan semua halaman dirapikan (Beranda, Pustaka, Favorit, Album, Artis, Folder, Playlist, Cerdas, Equalizer, Pengaturan)
+- **Pencarian di topbar** — cari langsung dengan `Ctrl+K`, tanpa jendela terpisah
+- **Pengaturan jadi halaman** — bukan modal lagi; istilah sehari-hari
+- **Mesin antrian baru** — lagu yang kamu tambahkan dipisah dari lagu album/playlist/folder; urungkan, acak lagu tambahan, simpan antrian jadi playlist
+- **Sedang diputar** — panel kanan dengan tab Detail / Lirik / Antrian, layar penuh baru, klik baris lirik sinkron untuk lompat
+- **Sampul kustom** — untuk folder, playlist, album, dan artis
+- **Urutkan & kelompokkan** — album, artis, folder bisa diurutkan; folder dikelompokkan per induk; nama playlist bisa diganti langsung
+- **Profil pustaka, "lihat semua", filter rating** di beranda
+- **Perbaikan** — crash saat startup (Tauri naik ke 2.13), pemutaran M4A, cache decode, close-to-tray, watcher folder di drive yang dicabut
+
+### v1.2.3
 
 - **Auto-mix saat antrian habis** — jika repeat mati, putar lagu acak dari pustaka tanpa menambah ke antrian (setting bisa dimatikan di Settings → Perilaku)
 - **`pickRandomNextSong()`** — menghindari lagu yang baru diputar (history 25 terakhir)

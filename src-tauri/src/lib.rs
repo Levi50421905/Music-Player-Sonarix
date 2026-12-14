@@ -52,7 +52,8 @@ struct WatchHandle {
 }
 
 const AUDIO_EXTENSIONS: &[&str] = &[
-    "mp3", "flac", "wav", "ogg", "aac", "m4a", "mp4", "m4b", "alac", "wma", "opus", "ape"
+    // WMA/APE tidak didukung: tidak ada decoder di symphonia 0.5.
+    "mp3", "flac", "wav", "ogg", "aac", "m4a", "mp4", "m4b", "alac", "opus"
 ];
 
 fn is_audio_file(path: &Path) -> bool {
@@ -188,9 +189,31 @@ fn fnv1a_64(input: &str) -> u64 {
     hash
 }
 
+/// Key cache = path + ukuran + mtime file sumber, supaya file yang diganti
+/// di path yang sama tidak memutar hasil decode lama.
 fn cache_path_for(dir: &Path, source_path: &str) -> PathBuf {
-    let hash = fnv1a_64(source_path);
-    dir.join(format!("{:016x}.wav", hash))
+    let key = match std::fs::metadata(source_path) {
+        Ok(meta) => {
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            format!("{}|{}|{}", source_path, meta.len(), mtime)
+        }
+        Err(_) => source_path.to_string(),
+    };
+    dir.join(format!("{:016x}.wav", fnv1a_64(&key)))
+}
+
+static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Nama file temp unik per proses + per pemanggilan, agar dua decode
+/// bersamaan tidak menulis ke file temp yang sama.
+fn unique_tmp_path(cache: &Path) -> PathBuf {
+    let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    cache.with_extension(format!("{}-{}.tmp", std::process::id(), n))
 }
 
 // ─── [NEW] Folder Watch Commands ──────────────────────────────────────────────
@@ -218,7 +241,7 @@ async fn watch_folder(app: tauri::AppHandle, path: String) -> Result<(), String>
     let path_clone = path.clone();
 
     tokio::spawn(async move {
-        // Polling setiap 5 detik — sederhana dan cross-platform
+        // Polling setiap 30 detik — sederhana dan cross-platform
         // Tauri v2 plugin-fs watch masih experimental; polling lebih stabil
         let mut known_files: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
 
@@ -248,12 +271,23 @@ async fn watch_folder(app: tauri::AppHandle, path: String) -> Result<(), String>
                             known_files = current_set;
                         }
                         Err(_) => {
-                            // Folder mungkin dihapus — hentikan watcher
+                            // Folder mungkin dihapus / drive dicabut — hentikan watcher
                             break;
                         }
                     }
                 }
             }
+        }
+
+        // Bersihkan entri registry agar folder bisa di-watch ulang nanti.
+        // Receiver di-drop dulu, sehingga sender milik watcher INI jadi
+        // `is_closed()`. Entri milik watcher baru (path sama, dibuat ulang)
+        // receiver-nya masih hidup, jadi tidak ikut terhapus.
+        drop(stop_rx);
+        let registry = crate::watchers().await;
+        let mut map = registry.lock().await;
+        if map.get(&path_clone).map(|h| h._stop.is_closed()).unwrap_or(false) {
+            map.remove(&path_clone);
         }
     });
 
@@ -436,8 +470,13 @@ async fn decode_audio_to_cache(
         .await
         .map_err(|e| format!("Semaphore acquire error: {}", e))?;
 
+    // Cek ulang: decode lain untuk file yang sama mungkin sudah selesai
+    // selama kita menunggu semaphore.
+    if cache.exists() {
+        return Ok(cache.to_string_lossy().into_owned());
+    }
+
     let path_clone  = path.clone();
-    let _cache_clone = cache.clone();
 
     let wav_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
         match ext.as_str() {
@@ -451,15 +490,27 @@ async fn decode_audio_to_cache(
     .await
     .map_err(|e| format!("Decode task error: {}", e))??;
 
-    let tmp = cache.with_extension("tmp");
-    {
+    let tmp = unique_tmp_path(&cache);
+    let write_result = (|| -> Result<(), String> {
         let mut f = std::fs::File::create(&tmp)
             .map_err(|e| format!("Gagal buat file temp: {}", e))?;
         f.write_all(&wav_bytes)
             .map_err(|e| format!("Gagal tulis cache: {}", e))?;
+        Ok(())
+    })();
+    if let Err(e) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    std::fs::rename(&tmp, &cache)
-        .map_err(|e| format!("Gagal rename cache: {}", e))?;
+    if let Err(e) = std::fs::rename(&tmp, &cache) {
+        let _ = std::fs::remove_file(&tmp);
+        // Decode paralel lain sudah menaruh hasil yang sama (mis. file
+        // tujuan sedang dibuka webview di Windows) — anggap sukses.
+        if cache.exists() {
+            return Ok(cache.to_string_lossy().into_owned());
+        }
+        return Err(format!("Gagal rename cache: {}", e));
+    }
 
     Ok(cache.to_string_lossy().into_owned())
 }
@@ -495,7 +546,19 @@ async fn evict_audio_cache(app: tauri::AppHandle, max_bytes: u64) -> Result<u64,
     if let Ok(read) = std::fs::read_dir(&dir) {
         for entry in read.flatten() {
             let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()) == Some("wav") {
+            let ext = p.extension().and_then(|e| e.to_str());
+            if ext == Some("tmp") {
+                // Sisa decode yang gagal/terputus; yang masih baru dibiarkan
+                // karena mungkin sedang ditulis.
+                let stale = p.metadata().ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.elapsed().ok())
+                    .map(|age| age.as_secs() > 3600)
+                    .unwrap_or(false);
+                if stale { let _ = std::fs::remove_file(&p); }
+                continue;
+            }
+            if ext == Some("wav") {
                 if let Ok(meta) = p.metadata() {
                     let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
                     entries.push((p, meta.len(), mtime));

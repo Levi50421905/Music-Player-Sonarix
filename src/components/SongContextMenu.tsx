@@ -62,35 +62,15 @@ export default function SongContextMenu({
   }, [onClose]);
 
   return (
-    <div
-      ref={ref}
-      style={{
-        position: "fixed",
-        left: pos.x,
-        top: pos.y,
-        zIndex: 9000,
-        background: "var(--bg-overlay)",
-        border: "1px solid var(--border-medium)",
-        borderRadius: "var(--radius-lg, 12px)",
-        padding: 5,
-        minWidth: 220,
-        boxShadow: "0 12px 40px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.03)",
-        backdropFilter: "blur(12px)",
-      }}
-    >
-      {/* Header */}
-      <div style={{ padding: "6px 10px 8px", borderBottom: "1px solid var(--border-subtle)", marginBottom: 4 }}>
+    <div ref={ref} className="menu" role="menu" style={{ position: "fixed", left: pos.x, top: pos.y, zIndex: 9000, minWidth: 232 }}>
+      <div className="menu-head">
         {single ? (
           <>
-            <p style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-              {single.title}
-            </p>
-            <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 1 }}>{single.artist}</p>
+            <div className="menu-head-title">{single.title}</div>
+            <div className="menu-head-sub">{single.artist}</div>
           </>
         ) : (
-          <p style={{ fontSize: 12, fontWeight: 600, color: "var(--accent-light, #a78bfa)" }}>
-            {t.tracksSelected(songs.length)}
-          </p>
+          <div className="menu-head-title">{t.tracksSelected(songs.length)}</div>
         )}
       </div>
 
@@ -98,55 +78,41 @@ export default function SongContextMenu({
       <Item icon={<NextIcon />}  label={t.playNext}  onClick={() => { onPlayNext(songs);  onClose(); }} />
       <Item icon={<QueueIcon />} label={t.addToQueue} onClick={() => { onAddToQueue(songs); onClose(); }} />
 
-      {/* Add to playlist */}
       <div style={{ position: "relative" }}>
         <Item
           icon={<PlaylistIcon />}
           label={t.addToPlaylistMenu}
+          trailing={<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4"><polyline points="9 18 15 12 9 6" /></svg>}
           onClick={e => { e.stopPropagation(); setShowPlaylistSub(v => !v); }}
         />
         {showPlaylistSub && (
-          <div style={{
-            position: "absolute",
-            left: "100%",
-            top: 0,
-            background: "var(--bg-overlay)",
-            border: "1px solid var(--border-medium)",
-            borderRadius: "var(--radius-lg, 12px)",
-            padding: 5,
-            minWidth: 180,
-            boxShadow: "0 12px 40px rgba(0,0,0,0.8)",
-            zIndex: 1,
+          <div className="menu" style={{
+            position: "absolute", top: -6, zIndex: 1, minWidth: 190, maxHeight: 280, overflowY: "auto",
+            ...(pos.x + 232 + 200 > window.innerWidth ? { right: "calc(100% + 6px)" } : { left: "calc(100% + 6px)" }),
           }}>
             {playlists.length === 0 ? (
-              <p style={{ fontSize: 11, color: "var(--text-faint)", padding: "6px 12px" }}>Belum ada playlist</p>
+              <p className="menu-empty">Belum ada playlist</p>
             ) : (
               playlists.map(pl => (
-                <Item
-                  key={pl.id}
-                  icon={<span style={{ fontSize: 11 }}>♫</span>}
-                  label={pl.name}
-                  onClick={() => { onAddToPlaylist(pl.id, songs); onClose(); }}
-                />
+                <Item key={pl.id} label={pl.name} onClick={() => { onAddToPlaylist(pl.id, songs); onClose(); }} />
               ))
             )}
           </div>
         )}
       </div>
 
-      {/* Single-song extras */}
-      {single && (
+      {single && (onShowInFolder || onEditMetadata || onToggleLoved) && (
         <>
-          <div style={{ height: 1, background: "var(--border-subtle)", margin: "4px 0" }} />
+          <div className="menu-sep" />
           {onShowInFolder && (
             <Item icon={<FolderIcon />} label={t.showInFolder} onClick={() => { onShowInFolder(single); onClose(); }} />
           )}
           {onEditMetadata && (
-            <Item icon={<span style={{ fontSize: 12 }}>✎</span>} label={t.editMetadata} onClick={() => { onEditMetadata(single); onClose(); }} />
+            <Item icon={<EditIcon />} label={t.editMetadata} onClick={() => { onEditMetadata(single); onClose(); }} />
           )}
           {onToggleLoved && (
             <Item
-              icon={<span style={{ fontSize: 12 }}>{single.loved ? "💔" : "❤"}</span>}
+              icon={<HeartIcon filled={!!single.loved} />}
               label={single.loved ? t.removeFavorite : t.addFavorite}
               onClick={() => { onToggleLoved(single); onClose(); }}
             />
@@ -154,7 +120,7 @@ export default function SongContextMenu({
         </>
       )}
 
-      <div style={{ height: 1, background: "var(--border-subtle)", margin: "4px 0" }} />
+      <div className="menu-sep" />
       <Item
         icon={<TrashIcon />}
         label={`${t.deleteFromLibrary}${songs.length > 1 ? ` (${songs.length})` : ""}`}
@@ -180,86 +146,51 @@ export function ConfirmDeleteModal({ songs, onConfirm, onCancel, variant = "libr
 
   const isPlaylist = variant === "playlist";
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onCancel]);
+
   return (
-    <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 9100,
-        background: step === 2 ? "rgba(0,0,0,0.85)" : "rgba(0,0,0,0.7)",
-        backdropFilter: "blur(6px)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-      }}
-      onClick={onCancel}
-    >
-      <div
-        style={{
-          background: "var(--bg-overlay)",
-          border: step === 2 ? "2px solid rgba(239,68,68,0.5)" : "1px solid var(--border-medium)",
-          borderRadius: "var(--radius-xl, 16px)",
-          padding: "26px 30px",
-          maxWidth: 360,
-          textAlign: "center",
-          boxShadow: "0 24px 60px rgba(0,0,0,0.7)",
-        }}
-        onClick={e => e.stopPropagation()}
-      >
-        {step === 1 ? (
-          <>
-            <div style={{
-              width: 48, height: 48, borderRadius: 14, margin: "0 auto 14px",
-              background: "var(--danger-dim, rgba(239,68,68,0.12))",
-              border: "1px solid rgba(239,68,68,0.3)",
-              display: "flex", alignItems: "center", justifyContent: "center", fontSize: 20,
-            }}>
-              <TrashIcon />
+    <div className="modal-backdrop" style={{ zIndex: 9100 }} onClick={onCancel}>
+      <div className="modal" role="alertdialog" aria-modal="true" style={{ width: "min(420px, 100%)" }} onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <div style={{ flex: 1 }}>
+            <div className="modal-title">
+              {step === 1
+                ? (isPlaylist ? "Hapus dari playlist?" : "Hapus dari pustaka?")
+                : "Yakin hapus permanen?"}
             </div>
-            <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: "var(--text-primary)" }}>
-              {isPlaylist ? "Hapus dari playlist?" : "Hapus dari library?"}
-            </h3>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 5, lineHeight: 1.6 }}>
-              <strong style={{ color: "var(--text-primary)" }}>{songs.length} lagu</strong>{" "}
-              {isPlaylist ? "akan dihapus dari playlist ini." : "akan dihapus dari library."}
-            </p>
-            <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 20 }}>
-              {isPlaylist
-                ? "Lagu tidak dihapus dari library. Tindakan ini tidak bisa diurungkan."
-                : "File audio di disk tidak terpengaruh. Kamu bisa undo."}
-            </p>
-            <div style={{ display: "flex", gap: 9, justifyContent: "center" }}>
-              <button onClick={onCancel} style={{
-                padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13,
-                background: "transparent", border: "1px solid var(--border-medium)",
-                color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit",
-              }}>Batal</button>
-              <button onClick={() => isPlaylist ? onConfirm() : setStep(2)} style={{
-                padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13,
-                background: "var(--danger-dim, rgba(239,68,68,0.2))", border: "1px solid rgba(239,68,68,0.5)",
-                color: "#f87171", cursor: "pointer", fontFamily: "inherit", fontWeight: 600,
-              }}>{isPlaylist ? "Hapus dari playlist" : "Lanjutkan →"}</button>
-            </div>
-          </>
-        ) : (
-          <>
-            <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: "#f87171" }}>
-              Konfirmasi penghapusan
-            </h3>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 5 }}>
-              <strong style={{ color: "#f87171" }}>{songs.length} lagu</strong> akan dihapus permanen dari library.
-            </p>
-            <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 22 }}>Tindakan ini tidak bisa diurungkan.</p>
-            <div style={{ display: "flex", gap: 9, justifyContent: "center" }}>
-              <button onClick={onCancel} style={{
-                padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13,
-                background: "transparent", border: "1px solid var(--border-medium)",
-                color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit",
-              }}>Batal</button>
-              <button onClick={onConfirm} style={{
-                padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13,
-                background: "#EF4444", border: "1px solid #EF4444",
-                color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 700,
-              }}>Hapus sekarang</button>
-            </div>
-          </>
-        )}
+          </div>
+        </div>
+        <div className="modal-body" style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+          {step === 1 ? (
+            <>
+              <p><strong style={{ color: "var(--text-primary)" }}>{songs.length} lagu</strong>{" "}
+                {isPlaylist ? "akan dihapus dari playlist ini." : "akan dihapus dari pustaka."}</p>
+              <p style={{ marginTop: 6, fontSize: 13, color: "var(--text-muted)" }}>
+                {isPlaylist
+                  ? "Lagu tetap ada di pustaka."
+                  : "File audio di disk tidak ikut terhapus."}
+              </p>
+            </>
+          ) : (
+            <p><strong style={{ color: "#f87171" }}>{songs.length} lagu</strong> akan dihapus dari pustaka. Tindakan ini tidak bisa diurungkan.</p>
+          )}
+        </div>
+        <div className="modal-foot">
+          <button className="btn is-ghost" onClick={onCancel}>Batal</button>
+          {step === 1 ? (
+            <button className="btn is-danger" onClick={() => (isPlaylist ? onConfirm() : setStep(2))}>
+              {isPlaylist ? "Hapus dari playlist" : "Lanjutkan"}
+            </button>
+          ) : (
+            <button className="btn" style={{ background: "var(--danger)", borderColor: "transparent", color: "#fff" }} onClick={onConfirm} autoFocus>
+              Hapus {songs.length} lagu
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -297,23 +228,23 @@ export function BulkActionBar({
   return (
     <div ref={ref} style={{
       display: "flex", alignItems: "center", gap: 6,
-      padding: "6px 10px",
-      background: "var(--accent-dim, rgba(124,58,237,0.15))",
-      border: "1px solid var(--accent-border, rgba(124,58,237,0.3))",
-      borderRadius: "var(--radius-md, 8px)",
+      padding: "6px 8px 6px 14px",
+      background: "var(--bg-overlay)",
+      border: "1px solid var(--border-medium)",
+      borderRadius: 10,
       flexWrap: "wrap",
     }}>
-      <span style={{ fontSize: 12, color: "var(--accent-light, #a78bfa)", fontWeight: 700, marginRight: 4 }}>
+      <span style={{ fontSize: 13, color: "var(--text-primary)", fontWeight: 600, marginRight: 6 }}>
         {count} dipilih
       </span>
 
-      <BulkBtn label="▶ Putar"      onClick={onPlayNow} />
-      <BulkBtn label="⏭ Berikutnya" onClick={onPlayNext} />
-      <BulkBtn label="+ Antrian"    onClick={onAddToQueue} />
+      <BulkBtn label="Putar"        onClick={onPlayNow} />
+      <BulkBtn label="Putar berikutnya" onClick={onPlayNext} />
+      <BulkBtn label="Tambah ke antrian" onClick={onAddToQueue} />
 
       {/* Playlist dropdown */}
       <div style={{ position: "relative" }}>
-        <BulkBtn label="♫ Playlist ▾" onClick={() => setShowPlaylists(v => !v)} />
+        <BulkBtn label="Tambah ke playlist" onClick={() => setShowPlaylists(v => !v)} />
         {showPlaylists && (
           <div style={{
             position: "absolute", top: "calc(100% + 4px)", left: 0,
@@ -332,7 +263,7 @@ export function BulkActionBar({
                   cursor: "pointer", fontFamily: "inherit", textAlign: "left",
                   borderRadius: "var(--radius-sm, 6px)",
                 }}
-                  onMouseEnter={e => (e.currentTarget.style.background = "rgba(124,58,237,0.1)")}
+                  onMouseEnter={e => (e.currentTarget.style.background = "color-mix(in srgb, var(--accent) 10%, transparent)")}
                   onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
                 >
                   {pl.name}
@@ -343,7 +274,7 @@ export function BulkActionBar({
         )}
       </div>
 
-      <BulkBtn label="🗑 Hapus" danger onClick={onDelete} />
+      <BulkBtn label="Hapus" danger onClick={onDelete} />
 
       <button onClick={onClear} style={{
         marginLeft: "auto", background: "none", border: "none",
@@ -358,61 +289,29 @@ export function BulkActionBar({
 }
 
 function BulkBtn({ label, onClick, danger = false }: { label: string; onClick: () => void; danger?: boolean }) {
-  return (
-    <button onClick={onClick} style={{
-      padding: "4px 10px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-      background: danger ? "rgba(239,68,68,0.1)" : "transparent",
-      border: `1px solid ${danger ? "rgba(239,68,68,0.35)" : "var(--border-medium)"}`,
-      color: danger ? "#f87171" : "var(--text-secondary)",
-      cursor: "pointer", fontFamily: "inherit",
-    }}
-      onMouseEnter={e => {
-        e.currentTarget.style.borderColor = danger ? "rgba(239,68,68,0.6)" : "var(--accent-border, rgba(124,58,237,0.4))";
-        e.currentTarget.style.color = danger ? "#f87171" : "var(--accent-light, #a78bfa)";
-      }}
-      onMouseLeave={e => {
-        e.currentTarget.style.borderColor = danger ? "rgba(239,68,68,0.35)" : "var(--border-medium)";
-        e.currentTarget.style.color = danger ? "#f87171" : "var(--text-secondary)";
-      }}
-    >
-      {label}
-    </button>
-  );
+  return <button className={`btn is-sm ${danger ? "is-danger" : "is-ghost"}`} onClick={onClick}>{label}</button>;
 }
 
 // ── Helper: shared item component ─────────────────────────────────────────────
-function Item({ icon, label, onClick, danger = false }: {
-  icon: React.ReactNode; label: string;
-  onClick: (e: React.MouseEvent) => void; danger?: boolean;
+function Item({ icon, label, onClick, danger = false, trailing }: {
+  icon?: React.ReactNode; label: string;
+  onClick: (e: React.MouseEvent) => void; danger?: boolean; trailing?: React.ReactNode;
 }) {
   return (
-    <button onClick={onClick} style={{
-      display: "flex", alignItems: "center", gap: 8,
-      width: "100%", padding: "7px 10px", textAlign: "left",
-      background: "none", border: "none",
-      color: danger ? "#f87171" : "var(--text-secondary)",
-      fontSize: 12, cursor: "pointer", borderRadius: "var(--radius-sm, 6px)",
-      fontFamily: "inherit",
-    }}
-      onMouseEnter={e => {
-        e.currentTarget.style.background = danger ? "rgba(239,68,68,0.1)" : "rgba(255,255,255,0.05)";
-        e.currentTarget.style.color = danger ? "#f87171" : "var(--text-primary)";
-      }}
-      onMouseLeave={e => {
-        e.currentTarget.style.background = "transparent";
-        e.currentTarget.style.color = danger ? "#f87171" : "var(--text-secondary)";
-      }}
-    >
-      <span style={{ width: 14, height: 14, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: 0.75 }}>{icon}</span>
-      {label}
+    <button role="menuitem" className={`menu-item ${danger ? "is-danger" : ""}`} onClick={onClick}>
+      <span className="menu-icon">{icon}</span>
+      <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</span>
+      {trailing}
     </button>
   );
 }
 
 // ── Icons ─────────────────────────────────────────────────────────────────────
-const PlayIcon     = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><polygon points="3 2 13 8 3 14"/></svg>;
-const NextIcon     = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><polygon points="2 3 10 8 2 13"/><line x1="13" y1="3" x2="13" y2="13"/></svg>;
-const QueueIcon    = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M1 8h9M1 12h11"/></svg>;
-const PlaylistIcon = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M1 8h8M1 12h8"/><polygon points="11 10 15 12 11 14"/></svg>;
-const FolderIcon   = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4a1 1 0 011-1h3l2 2h7a1 1 0 011 1v6a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"/></svg>;
-const TrashIcon    = () => <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><polyline points="2 4 14 4"/><path d="M5 4V2h6v2M6 7v5M10 7v5"/><path d="M3 4l1 10h8l1-10"/></svg>;
+const PlayIcon     = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><polygon points="3 2 13 8 3 14"/></svg>;
+const NextIcon     = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><polygon points="2 3 10 8 2 13"/><line x1="13" y1="3" x2="13" y2="13"/></svg>;
+const QueueIcon    = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M1 8h9M1 12h11"/></svg>;
+const PlaylistIcon = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4h14M1 8h8M1 12h8"/><polygon points="11 10 15 12 11 14"/></svg>;
+const FolderIcon   = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><path d="M1 4a1 1 0 011-1h3l2 2h7a1 1 0 011 1v6a1 1 0 01-1 1H2a1 1 0 01-1-1V4z"/></svg>;
+const EditIcon     = () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>;
+const HeartIcon    = ({ filled }: { filled: boolean }) => <svg width="14" height="14" viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M20.8 4.6a5.5 5.5 0 00-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 00-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 000-7.8z"/></svg>;
+const TrashIcon    = () => <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><polyline points="2 4 14 4"/><path d="M5 4V2h6v2M6 7v5M10 7v5"/><path d="M3 4l1 10h8l1-10"/></svg>;

@@ -184,7 +184,7 @@ export function SleepTimerBanner({
         <path d="M14 10A6 6 0 016 2a7 7 0 100 12 6 6 0 008-4z"/>
       </svg>
       {timer.endsAt ? (
-        <span style={{ fontFamily: "'Space Mono', monospace", fontWeight: 700 }}>
+        <span style={{ fontFamily: "var(--font-data)", fontWeight: 700 }}>
           Sleep {formatRemaining(timer.remaining)}{timer.fading ? " ↓" : ""}
         </span>
       ) : (
@@ -287,7 +287,7 @@ export default function SleepTimerButton({
           <p style={{
             fontSize: 22, fontWeight: 700,
             color: "var(--warning)",
-            fontFamily: "'Space Mono', monospace",
+            fontFamily: "var(--font-data)",
             lineHeight: 1,
           }}>
             {formatRemaining(timer.remaining)}
@@ -386,61 +386,19 @@ export default function SleepTimerButton({
   return (
     <div ref={containerRef} style={{ position: "relative" }}>
       <button
+        className={`dock-btn ${isActive ? "is-on" : ""}`}
         onClick={() => setOpen(o => !o)}
-        title="Sleep Timer"
+        title={timer.endsAt ? `Sleep timer: ${formatRemaining(timer.remaining)}` : timer.pauseAfterSong ? "Sleep timer: after this song" : "Sleep timer"}
+        aria-label="Sleep timer"
+        aria-expanded={open}
         style={{
-          height: 30,
-          padding: "0 9px",
-          borderRadius: "var(--radius-md)",
-          border: `1px solid ${isActive
-            ? isFading ? "var(--warning-border)" : "rgba(245,158,11,0.35)"
-            : "var(--border)"}`,
-          background: isActive
-            ? isFading ? "var(--warning-dim)" : "rgba(245,158,11,0.1)"
-            : "transparent",
-          cursor: "pointer",
-          color: isActive ? "var(--warning)" : "var(--text-muted)",
-          fontSize: 12,
-          fontFamily: "inherit",
-          display: "flex",
-          alignItems: "center",
-          gap: 5,
-          flexShrink: 0,
-          boxShadow: isActive && isFading
-            ? "0 0 10px rgba(245,158,11,0.25)"
-            : isActive ? "0 0 6px rgba(245,158,11,0.15)" : "none",
+          color: isActive ? "var(--warning)" : undefined,
           animation: isFading ? "sleep-pulse 2s ease-in-out infinite" : "none",
-          transition: "all 0.15s",
-        }}
-        onMouseEnter={e => {
-          if (!isActive) {
-            e.currentTarget.style.borderColor = "var(--border-medium)";
-            e.currentTarget.style.color = "var(--text-secondary)";
-          }
-        }}
-        onMouseLeave={e => {
-          if (!isActive) {
-            e.currentTarget.style.borderColor = "var(--border)";
-            e.currentTarget.style.color = "var(--text-muted)";
-          }
         }}
       >
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
           <path d="M14 10A6 6 0 016 2a7 7 0 100 12 6 6 0 008-4z"/>
         </svg>
-        {timer.endsAt ? (
-          <span style={{
-            fontFamily: "'Space Mono', monospace",
-            fontSize: 11,
-            fontWeight: 700,
-            color: "var(--warning)",
-          }}>
-            {formatRemaining(timer.remaining)}
-            {isFading && " ↓"}
-          </span>
-        ) : timer.pauseAfterSong ? (
-          <span style={{ fontSize: 11 }}>after</span>
-        ) : null}
       </button>
 
       {dropdown}

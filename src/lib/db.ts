@@ -157,6 +157,14 @@ async function migrate(db: Database) {
       value  TEXT
     );
 
+    -- Sampul pilihan pengguna untuk album / artis (data URL JPEG).
+    CREATE TABLE IF NOT EXISTS custom_covers (
+      kind   TEXT NOT NULL,
+      key    TEXT NOT NULL,
+      image  TEXT NOT NULL,
+      PRIMARY KEY(kind, key)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_play_history_song ON play_history(song_id);
     CREATE INDEX IF NOT EXISTS idx_songs_artist      ON songs(artist);
     CREATE INDEX IF NOT EXISTS idx_songs_album       ON songs(album);
@@ -169,6 +177,8 @@ async function migrate(db: Database) {
     "ALTER TABLE songs ADD COLUMN bits_per_sample INTEGER",
     "ALTER TABLE songs ADD COLUMN is_duplicate INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE play_history ADD COLUMN play_day TEXT",
+    // Sampul playlist pilihan pengguna (data URL JPEG yang sudah diperkecil).
+    "ALTER TABLE playlists ADD COLUMN cover_image TEXT",
   ];
   for (const sql of migrations) {
     try { await db.execute(sql); } catch { /* column exists */ }
@@ -374,17 +384,43 @@ export async function createPlaylist(db: Database, name: string): Promise<number
   return result.lastInsertId as number;
 }
 
+export async function renamePlaylist(db: Database, playlistId: number, name: string) {
+  await db.execute(`UPDATE playlists SET name = $1 WHERE id = $2`, [name, playlistId]);
+}
+
 export async function deletePlaylist(db: Database, playlistId: number) {
   await db.execute(`DELETE FROM playlists WHERE id = $1`, [playlistId]);
 }
 
-export async function getPlaylists(db: Database) {
-  return await db.select<{ id: number; name: string; count: number; created_at: string }[]>(`
-    SELECT p.*, COUNT(ps.song_id) AS count
+export interface PlaylistRow {
+  id: number;
+  name: string;
+  count: number;
+  created_at: string;
+  /** Sampul pilihan pengguna, atau null. */
+  cover_image: string | null;
+  /** Lagu pertama (menurut urutan) yang punya sampul — dipakai kalau tidak ada sampul pilihan. */
+  cover_song_id: number | null;
+}
+
+export async function getPlaylists(db: Database): Promise<PlaylistRow[]> {
+  return await db.select<PlaylistRow[]>(`
+    SELECT p.id, p.name, p.created_at, p.cover_image,
+           COUNT(ps.song_id) AS count,
+           (SELECT ps2.song_id FROM playlist_songs ps2
+              JOIN songs s2 ON s2.id = ps2.song_id
+             WHERE ps2.playlist_id = p.id
+               AND s2.cover_art IS NOT NULL AND s2.cover_art != ''
+             ORDER BY ps2.position LIMIT 1) AS cover_song_id
     FROM playlists p
     LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
     GROUP BY p.id ORDER BY p.created_at DESC
   `);
+}
+
+/** Simpan sampul pilihan untuk playlist; null = kembali ke sampul dari lagu. */
+export async function setPlaylistCover(db: Database, playlistId: number, dataUrl: string | null) {
+  await db.execute(`UPDATE playlists SET cover_image = $1 WHERE id = $2`, [dataUrl, playlistId]);
 }
 
 export async function addToPlaylist(db: Database, playlistId: number, songId: number) {

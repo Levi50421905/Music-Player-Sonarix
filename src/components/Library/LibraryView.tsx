@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { scrollIntoContainer } from "../../lib/scrollIntoContainer";
 import { invoke } from "@tauri-apps/api/core";
 import { useLibraryStore, usePlayerStore } from "../../store";
 import { getDb, deleteSongs, getPlaylists, addToPlaylist, toggleLoved } from "../../lib/db";
@@ -27,8 +28,9 @@ import { useLang } from "../../lib/i18n";
 import { getQualityFromSong } from "../../lib/audioQuality";
 import { debounce, getVirtualListRange, throttle } from "../../utils/performance";
 import { isNewTrack } from "../../lib/newTrack";
+import { SearchField, EmptyState, PageIcons } from "../ui/Page";
 
-const ROW_HEIGHT = 50;
+const ROW_HEIGHT = 48;
 
 interface Props {
   onPlay:      (song: Song, contextList?: Song[]) => void;
@@ -262,7 +264,7 @@ export default function LibraryView({ onPlay, onRating, searchRef, onPlayNext }:
 
   useEffect(() => {
     if (currentSongId == null || !activeRowRef.current || !tableRef.current) return;
-    const t = setTimeout(() => activeRowRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+    const t = setTimeout(() => scrollIntoContainer(activeRowRef.current), 100);
     return () => clearTimeout(t);
   }, [currentSongId]);
 
@@ -288,7 +290,7 @@ export default function LibraryView({ onPlay, onRating, searchRef, onPlayNext }:
     return () => window.removeEventListener("keydown", handle);
   }, [contextMenu, flatList, focusedRowIdx, onPlay, selectionMode]);
 
-  useEffect(() => { if (focusedRowIdx >= 0) focusedRowRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [focusedRowIdx]);
+  useEffect(() => { if (focusedRowIdx >= 0) scrollIntoContainer(focusedRowRef.current, "nearest"); }, [focusedRowIdx]);
 
   const handleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -431,31 +433,22 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
   const sortIcon = (key: SortKey) => sortKey !== key ? "" : sortDir === "asc" ? " ↑" : " ↓";
 
   const thStyle = (key: SortKey): React.CSSProperties => ({
-    textAlign: "left", padding: "7px 10px", fontSize: 10,
-    color: sortKey === key ? "var(--accent-light, #a78bfa)" : "var(--text-faint)",
-    textTransform: "uppercase", letterSpacing: "0.08em",
-    fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap", userSelect: "none",
-    background: "var(--bg-surface)",
+    textAlign: "left", padding: "8px 10px", fontSize: 12.5,
+    color: sortKey === key ? "var(--text-primary)" : "var(--text-muted)",
+    fontWeight: 600, cursor: "pointer", whiteSpace: "nowrap", userSelect: "none",
+    background: "var(--bg-base)",
     borderBottom: "1px solid var(--border)",
     position: "sticky" as const, top: 0, zIndex: 5,
   });
 
   if (isLoading) return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100%" }}>
-      <div style={{ textAlign: "center" }}>
-        <div style={{ width: 36, height: 36, borderRadius: "50%", border: "2.5px solid var(--accent, #7C3AED)", borderTopColor: "transparent", animation: "spin 0.8s linear infinite", margin: "0 auto 12px" }} />
-        <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
-        <p style={{ fontSize: 13, color: "var(--text-muted)" }}>Memuat library…</p>
-      </div>
-    </div>
+    <div className="library-loading" role="status"><span className="library-loading-bar" /><span>Memuat pustaka…</span></div>
   );
 
   if (safeSongs.length === 0) return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", gap: 14, textAlign: "center", padding: 40 }}>
-      <div style={{ width: 64, height: 64, borderRadius: 18, background: "var(--accent-dim, rgba(124,58,237,0.15))", border: "1px solid var(--accent-border, rgba(124,58,237,0.25))", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 28 }}>♪</div>
-      <p style={{ fontSize: 15, fontWeight: 600, color: "var(--text-muted)" }}>Library kosong</p>
-      <p style={{ fontSize: 13, color: "var(--text-faint)" }}>Klik tombol scan di toolbar untuk menambah musik</p>
-    </div>
+    <EmptyState icon={PageIcons.music(36)} title="Pustaka masih kosong">
+      Pilih <strong>Pindai folder</strong> di menu kiri untuk menambahkan folder musik Anda.
+    </EmptyState>
   );
 
   let absoluteIdx = 0;
@@ -481,16 +474,16 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
         onMouseEnter={() => setHoveredRowId(song.id)}
         onMouseLeave={() => setHoveredRowId(null)}
         style={{
-          height: 50,
+          height: ROW_HEIGHT,
           background: isSelected
-            ? "rgba(124,58,237,0.18)"
-            : isFocused ? "rgba(124,58,237,0.12)"
-            : isActive ? "rgba(124,58,237,0.1)"
+            ? "color-mix(in srgb, var(--accent) 18%, transparent)"
+            : isFocused ? "color-mix(in srgb, var(--accent) 12%, transparent)"
+            : isActive ? "color-mix(in srgb, var(--accent) 10%, transparent)"
             : isHovered ? "rgba(255,255,255,0.04)" : "transparent",
           cursor: selectionMode ? "default" : "pointer",
           borderBottom: "1px solid var(--border-subtle)",
-          borderLeft: isActive ? "2px solid var(--accent, #7C3AED)" : "2px solid transparent",
-          outline: isFocused ? "1px solid rgba(124,58,237,0.35)" : "none",
+          borderLeft: isActive ? "2px solid var(--accent)" : "2px solid transparent",
+          outline: isFocused ? "1px solid color-mix(in srgb, var(--accent) 35%, transparent)" : "none",
           outlineOffset: "-1px",
           transition: "background 0.1s",
         }}
@@ -506,7 +499,7 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
                   checked={isSelected}
                   onChange={e => toggleSelect(song.id, rowIdx, e as any)}
                   onClick={e => e.stopPropagation()}
-                  style={{ accentColor: "var(--accent, #7C3AED)", cursor: "pointer" }}
+                  style={{ accentColor: "var(--accent)", cursor: "pointer" }}
                 />
               ) : <PlayingBars />
             )
@@ -516,7 +509,7 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
               checked={isSelected}
               onChange={e => toggleSelect(song.id, rowIdx, e as any)}
               onClick={e => e.stopPropagation()}
-              style={{ accentColor: "var(--accent, #7C3AED)", cursor: "pointer" }}
+              style={{ accentColor: "var(--accent)", cursor: "pointer" }}
             />
           ) : isSelected ? (
             // Always show checkbox if selected (even not hovered) in selection mode
@@ -525,11 +518,11 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
               checked={true}
               onChange={e => toggleSelect(song.id, rowIdx, e as any)}
               onClick={e => e.stopPropagation()}
-              style={{ accentColor: "var(--accent, #7C3AED)", cursor: "pointer" }}
+              style={{ accentColor: "var(--accent)", cursor: "pointer" }}
             />
           ) : (
             // Not in selection mode OR not hovered: show row number
-            <span style={{ fontSize: 10, color: "var(--text-faint)", fontFamily: "monospace" }}>
+            <span style={{ fontSize: 12, color: "var(--text-faint)" }}>
               {rowIdx + 1}
             </span>
           )}
@@ -545,9 +538,9 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
                 fontSize: 10, fontWeight: 800,
                 background: "var(--success)", color: "white",
                 padding: "1px 4px", borderRadius: 3,
-                fontFamily: "'Space Mono', monospace",
+                fontFamily: "var(--font-data)",
                 lineHeight: 1.3,
-              }}>NEW</div>
+              }}>Baru</div>
             )}
           </div>
         </td>
@@ -556,8 +549,8 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
         <td style={{ padding: "0 12px 0 0" }}>
           <div style={{
             fontWeight: 500, fontSize: 13,
-            color: isActive ? "#c4b5fd" : "var(--text-primary)",
-            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 200,
+            color: isActive ? "var(--accent-light)" : "var(--text-primary)",
+            whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 340,
             display: "flex", alignItems: "center", gap: 6,
           }}>
             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{song.title}</span>
@@ -579,14 +572,14 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
 
         {/* Artist */}
         <td style={{ padding: "0 12px 0 0" }}>
-          <span style={{ fontSize: 12, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
+          <span style={{ fontSize: 13, color: "var(--text-secondary)", whiteSpace: "nowrap" }}>
             {song.artist}
           </span>
         </td>
 
         {/* Album */}
         <td style={{ padding: "0 12px 0 0" }}>
-          <span style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 140, display: "block" }}>
+          <span style={{ fontSize: 13, color: "var(--text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: 180, display: "block" }}>
             {song.album}
           </span>
         </td>
@@ -598,7 +591,7 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
         )}
         {visibleCols.plays && (
           <td style={{ padding: "0 12px 0 0", textAlign: "center" }}>
-            <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>{song.play_count ?? 0}</span>
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>{song.play_count ?? 0}</span>
           </td>
         )}
         {visibleCols.format && (
@@ -608,14 +601,14 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
         )}
         {visibleCols.bpm && (
           <td style={{ padding: "0 10px 0 0", textAlign: "center" }}>
-            <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
               {song.bpm ? Math.round(song.bpm) : "—"}
             </span>
           </td>
         )}
         {visibleCols.size && (
           <td style={{ padding: "0 10px 0 0", textAlign: "right" }}>
-            <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
               {song.file_size ? fmtSize(song.file_size) : "—"}
             </span>
           </td>
@@ -640,7 +633,7 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
         )}
         {visibleCols.duration && (
           <td style={{ padding: "0 10px 0 0", textAlign: "right" }}>
-            <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>{fmt(song.duration)}</span>
+            <span style={{ fontSize: 12.5, color: "var(--text-muted)" }}>{fmt(song.duration)}</span>
           </td>
         )}
       </tr>
@@ -694,75 +687,34 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
       )}
 
       {/* ── Toolbar ── */}
-      <div style={{ display: "flex", gap: 6, marginBottom: 10, alignItems: "center", flexWrap: "wrap", flexShrink: 0 }}>
-        {/* Search */}
-        <div style={{ position: "relative", flex: 1, minWidth: 180 }}>
-          <span style={{ position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)", color: "var(--text-faint)", fontSize: 12, pointerEvents: "none" }}>
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="7" cy="7" r="5"/><line x1="10.5" y1="10.5" x2="14" y2="14"/></svg>
-          </span>
-          <input
-            ref={searchRef} value={searchInput}
-            onChange={e => {
-              setSearchInput(e.target.value);
-              debouncedSetSearch(e.target.value);
-            }}
-            placeholder={`Cari ${safeSongs.length.toLocaleString()} lagu…`}
-            style={{
-              width: "100%", padding: "7px 28px 7px 28px",
-              background: "var(--bg-overlay)", border: "1px solid var(--border)",
-              borderRadius: "var(--radius-md, 8px)", color: "var(--text-primary)", fontSize: 12,
-              fontFamily: "inherit", outline: "none",
-            }}
-            onFocus={e => e.currentTarget.style.borderColor = "rgba(124,58,237,0.4)"}
-            onBlur={e => e.currentTarget.style.borderColor = "var(--border)"}
-          />
-          {searchInput && (
-            <button onClick={() => { setSearchInput(""); setSearch(""); }} style={{ position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", color: "var(--text-muted)", fontSize: 13 }}>✕</button>
-          )}
-        </div>
+      <div className="toolbar" style={{ marginBottom: 12 }}>
+        <SearchField
+          inputRef={searchRef}
+          value={searchInput}
+          onChange={v => { setSearchInput(v); debouncedSetSearch(v); }}
+          onClear={() => { setSearchInput(""); setSearch(""); }}
+          placeholder={`Saring ${safeSongs.length.toLocaleString()} lagu…`}
+        />
 
         {/* Format filter */}
         {formats.length <= 6 ? (
-          <div style={{ display: "flex", gap: 3 }}>
+          <div className="chip-group" role="group" aria-label="Format">
             {formats.map((f: string) => (
-              <button key={f} onClick={() => setFilterFormat(f)} style={{
-                padding: "4px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-                border: "1px solid",
-                background: filterFormat === f ? "var(--accent-dim, rgba(124,58,237,0.18))" : "transparent",
-                borderColor: filterFormat === f ? "var(--accent-border, rgba(124,58,237,0.35))" : "var(--border)",
-                color: filterFormat === f ? "var(--accent-light, #a78bfa)" : "var(--text-muted)",
-                cursor: "pointer", fontFamily: "inherit",
-              }}>
+              <button key={f} className={`chip${filterFormat === f ? " is-on" : ""}`} aria-pressed={filterFormat === f} onClick={() => setFilterFormat(f)}>
                 {f === "all" ? "Semua" : f}
               </button>
             ))}
           </div>
         ) : (
           <div ref={formatDropRef} style={{ position: "relative" }}>
-            <button onClick={() => setShowFormatDrop(v => !v)} style={{
-              padding: "4px 10px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11, cursor: "pointer",
-              border: "1px solid",
-              background: filterFormat !== "all" ? "var(--accent-dim, rgba(124,58,237,0.18))" : "transparent",
-              borderColor: filterFormat !== "all" ? "var(--accent-border, rgba(124,58,237,0.35))" : "var(--border)",
-              color: filterFormat !== "all" ? "var(--accent-light, #a78bfa)" : "var(--text-muted)",
-              fontFamily: "inherit",
-            }}>
-              {filterFormat === "all" ? "Format ▾" : `${filterFormat} ▾`}
+            <button className={`chip${filterFormat !== "all" ? " is-on" : ""}`} onClick={() => setShowFormatDrop(v => !v)}>
+              {filterFormat === "all" ? "Format" : filterFormat}
+              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><polyline points="6 9 12 15 18 9" /></svg>
             </button>
             {showFormatDrop && (
-              <div style={{
-                position: "absolute", top: "calc(100% + 4px)", left: 0,
-                background: "var(--bg-overlay)", border: "1px solid var(--border-medium)",
-                borderRadius: "var(--radius-md, 8px)", padding: "4px", zIndex: 99, minWidth: 100,
-                boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-              }}>
+              <div className="menu" style={{ position: "absolute", top: "calc(100% + 6px)", left: 0, zIndex: 99, minWidth: 150 }}>
                 {formats.map((f: string) => (
-                  <button key={f} onClick={() => { setFilterFormat(f); setShowFormatDrop(false); }} style={{
-                    display: "block", width: "100%", padding: "6px 12px", borderRadius: "var(--radius-sm, 6px)",
-                    background: filterFormat === f ? "var(--accent-dim, rgba(124,58,237,0.18))" : "transparent",
-                    border: "none", color: filterFormat === f ? "var(--accent-light, #a78bfa)" : "var(--text-secondary)",
-                    fontSize: 12, cursor: "pointer", fontFamily: "inherit", textAlign: "left",
-                  }}>
+                  <button key={f} className="menu-item" onClick={() => { setFilterFormat(f); setShowFormatDrop(false); }} style={filterFormat === f ? { color: "var(--accent-light)" } : undefined}>
                     {f === "all" ? "Semua format" : f}
                   </button>
                 ))}
@@ -773,24 +725,13 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
 
         {/* Duplicate filter */}
         {duplicateCount > 0 && (
-          <div style={{ display: "flex", gap: 3 }}>
+          <div className="chip-group" role="group" aria-label={t.filterDuplicatesAll}>
             {([
               ["all", t.filterDuplicatesAll],
               ["only", t.filterDuplicatesOnly],
               ["hide", t.filterHideDuplicates],
             ] as const).map(([val, label]) => (
-              <button
-                key={val}
-                onClick={() => setFilterDuplicate(val)}
-                style={{
-                  padding: "4px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-                  border: "1px solid",
-                  background: filterDuplicate === val ? "rgba(245,158,11,0.15)" : "transparent",
-                  borderColor: filterDuplicate === val ? "rgba(245,158,11,0.4)" : "var(--border)",
-                  color: filterDuplicate === val ? "#f59e0b" : "var(--text-muted)",
-                  cursor: "pointer", fontFamily: "inherit",
-                }}
-              >
+              <button key={val} className={`chip is-warn${filterDuplicate === val ? " is-on" : ""}`} aria-pressed={filterDuplicate === val} onClick={() => setFilterDuplicate(val)}>
                 {label}{val === "only" ? ` (${duplicateCount})` : ""}
               </button>
             ))}
@@ -799,49 +740,26 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
 
         {/* View menu */}
         <div ref={viewMenuRef} style={{ position: "relative" }}>
-          <button onClick={() => setShowViewMenu(v => !v)} style={{
-            padding: "4px 10px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11, cursor: "pointer",
-            border: "1px solid var(--border)", background: "transparent",
-            color: "var(--text-muted)", fontFamily: "inherit",
-            display: "flex", alignItems: "center", gap: 4,
-          }}>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+          <button className={`chip${showViewMenu ? " is-on" : ""}`} onClick={() => setShowViewMenu(v => !v)} aria-expanded={showViewMenu}>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
             Tampilan
           </button>
           {showViewMenu && (
-            <div style={{
-              position: "absolute", top: "calc(100% + 4px)", right: 0,
-              background: "var(--bg-overlay)", border: "1px solid var(--border-medium)",
-              borderRadius: "var(--radius-lg, 12px)", padding: "8px 4px", zIndex: 99,
-              minWidth: 200, boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-            }}>
-              <p style={{ fontSize: 10, color: "var(--text-faint)", padding: "2px 12px 6px", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}>Kelompokkan</p>
+            <div className="menu" style={{ position: "absolute", top: "calc(100% + 6px)", right: 0, zIndex: 99, minWidth: 210 }}>
+              <div className="menu-label">Kelompokkan</div>
               {([["none","Tidak ada"],["artist","Artis"],["album","Album"],["folder","Folder"]] as [GroupBy,string][]).map(([val, label]) => (
-                <button key={val} onClick={() => setGroupBy(val)} style={{
-                  display: "flex", alignItems: "center", justifyContent: "space-between",
-                  width: "100%", padding: "6px 12px", borderRadius: "var(--radius-sm, 6px)",
-                  background: groupBy === val ? "var(--accent-dim, rgba(124,58,237,0.15))" : "transparent",
-                  border: "none", color: groupBy === val ? "var(--accent-light, #a78bfa)" : "var(--text-secondary)",
-                  fontSize: 12, cursor: "pointer", fontFamily: "inherit", textAlign: "left",
-                }}>
+                <button key={val} className="menu-item" onClick={() => setGroupBy(val)} style={{ justifyContent: "space-between", ...(groupBy === val ? { color: "var(--accent-light)" } : {}) }}>
                   {label}
-                  {groupBy === val && <span style={{ fontSize: 10 }}>✓</span>}
+                  {groupBy === val && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round"><polyline points="20 6 9 17 4 12" /></svg>}
                 </button>
               ))}
-              <div style={{ height: 1, background: "var(--border-subtle)", margin: "6px 8px" }} />
-              <p style={{ fontSize: 10, color: "var(--text-faint)", padding: "2px 12px 6px", textTransform: "uppercase", letterSpacing: "0.08em", fontWeight: 700 }}>Kolom</p>
+              <div className="menu-sep" />
+              <div className="menu-label">Kolom</div>
               {([["rating","Rating"],["plays","Diputar"],["format","Format"],["bpm","BPM"],["size","Ukuran file"],["loved","Favorit"],["duration","Durasi"]] as [string,string][]).map(([col, label]) => (
-                <label key={col} style={{
-                  display: "flex", alignItems: "center", gap: 8,
-                  padding: "5px 12px", cursor: "pointer", borderRadius: "var(--radius-sm, 6px)",
-                  fontSize: 12, color: visibleCols[col] ? "var(--text-primary)" : "var(--text-muted)",
-                }}
-                  onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.04)")}
-                  onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-                >
+                <label key={col} className="menu-item" style={{ cursor: "pointer", color: visibleCols[col] ? "var(--text-primary)" : "var(--text-muted)" }}>
                   <input type="checkbox" checked={!!visibleCols[col]}
                     onChange={() => setVisibleCols(p => ({ ...p, [col]: !p[col] }))}
-                    style={{ accentColor: "var(--accent, #7C3AED)", cursor: "pointer" }}
+                    style={{ accentColor: "var(--accent)", cursor: "pointer" }}
                   />
                   {label}
                 </label>
@@ -850,44 +768,19 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
           )}
         </div>
 
-        <span style={{ fontSize: 11, color: "var(--text-faint)", whiteSpace: "nowrap" }}>
-          {filtered.length.toLocaleString()} lagu
-        </span>
+        <span className="toolbar-spacer" />
+        <span className="count-note"><strong>{filtered.length.toLocaleString()}</strong> lagu</span>
 
         {/* [NEW] Select mode toggle button */}
         {!selectionMode ? (
-          <button
-            onClick={enterSelectionMode}
-            style={{
-              padding: "4px 10px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-              border: "1px solid var(--border)", background: "transparent",
-              color: "var(--text-muted)", cursor: "pointer", fontFamily: "inherit",
-              display: "flex", alignItems: "center", gap: 4,
-            }}
-            title="Masuk mode pilih (Ctrl+A untuk pilih semua)"
-          >
-            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><rect x="1" y="1" width="6" height="6" rx="1"/><path d="M9 3h6M9 8h6M3 11h12"/></svg>
+          <button className="btn is-sm" onClick={enterSelectionMode} title="Masuk mode pilih (Ctrl+A untuk pilih semua)">
             Pilih
           </button>
         ) : (
           <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
             {/* Select all */}
-            <button onClick={() => setSelected(new Set(flatList.map(s => s.id)))} style={{
-              padding: "4px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-              border: "1px solid var(--accent-border, rgba(124,58,237,0.35))",
-              background: "var(--accent-dim, rgba(124,58,237,0.1))",
-              color: "var(--accent-light, #a78bfa)", cursor: "pointer", fontFamily: "inherit",
-            }}>
-              Pilih semua
-            </button>
-            {/* Exit selection mode */}
-            <button onClick={exitSelectionMode} style={{
-              padding: "4px 9px", borderRadius: "var(--radius-sm, 6px)", fontSize: 11,
-              border: "1px solid var(--border)", background: "transparent",
-              color: "var(--text-muted)", cursor: "pointer", fontFamily: "inherit",
-            }}>
-              ✕ Selesai
-            </button>
+            <button className="btn is-sm" onClick={() => setSelected(new Set(flatList.map(s => s.id)))}>Pilih semua</button>
+            <button className="btn is-sm is-primary" onClick={exitSelectionMode}>Selesai</button>
           </div>
         )}
       </div>
@@ -917,7 +810,7 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
           <thead>
             <tr>
               {/* Header for number/checkbox column */}
-              <th style={{ ...thStyle("title" as any), width: 40, cursor: selectionMode ? "pointer" : "default" }}
+              <th style={{ ...thStyle("__none" as any), width: 40, cursor: selectionMode ? "pointer" : "default" }}
                 onClick={() => {
                   if (!selectionMode) return;
                   if (selected.size === flatList.length) setSelected(new Set());
@@ -932,10 +825,10 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
                       if (selected.size === flatList.length) setSelected(new Set());
                       else setSelected(new Set(flatList.map(s => s.id)));
                     }}
-                    style={{ accentColor: "var(--accent, #7C3AED)", cursor: "pointer" }}
+                    style={{ accentColor: "var(--accent)", cursor: "pointer" }}
                   />
                 ) : (
-                  <span style={{ fontSize: 9, color: "var(--text-faint)", fontWeight: 700, letterSpacing: "0.05em" }}>#</span>
+                  <span style={{ fontSize: 12.5, color: "var(--text-muted)", fontWeight: 600 }}>#</span>
                 )}
               </th>
               <th style={{ ...thStyle("title" as any), width: 44, cursor: "default" }}></th>
@@ -948,7 +841,7 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
               {visibleCols.bpm      && <th style={{ ...thStyle("bpm"), width: 60 }} onClick={() => handleSort("bpm")}>BPM{sortIcon("bpm")}</th>}
               {visibleCols.size     && <th style={{ ...thStyle("file_size"), width: 70 }} onClick={() => handleSort("file_size")}>Ukuran{sortIcon("file_size")}</th>}
               {visibleCols.loved    && <th style={{ ...thStyle("loved" as any), width: 36, textAlign: "center" as const }}>❤</th>}
-              {visibleCols.duration && <th style={{ ...thStyle("title" as any), width: 52, textAlign: "right" as const }}>Durasi</th>}
+              {visibleCols.duration && <th style={{ ...thStyle("__none" as any), width: 52, textAlign: "right" as const, cursor: "default" }}>Durasi</th>}
             </tr>
           </thead>
           <tbody>
@@ -957,20 +850,13 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
                 <React.Fragment key={`group-${gName}`}>
                   <tr>
                     <td colSpan={colCount} style={{
-                      padding: "12px 10px 5px",
-                      fontSize: 10, fontWeight: 700,
-                      color: "var(--accent-light, #a78bfa)",
-                      textTransform: "uppercase", letterSpacing: "0.12em",
+                      padding: "20px 10px 8px",
+                      fontSize: 14, fontWeight: 700,
+                      color: "var(--text-primary)",
                       borderBottom: "1px solid var(--border)",
                     }}>
-                      <span style={{
-                        background: "var(--accent-dim, rgba(124,58,237,0.12))",
-                        padding: "2px 9px", borderRadius: 4,
-                        border: "1px solid var(--accent-border, rgba(124,58,237,0.2))",
-                      }}>
-                        {gName}
-                      </span>
-                      <span style={{ color: "var(--text-faint)", fontWeight: 400, marginLeft: 8 }}>
+                      <span>{gName}</span>
+                      <span style={{ color: "var(--text-muted)", fontWeight: 400, fontSize: 12.5, marginLeft: 8 }}>
                         {gSongs.length} lagu
                       </span>
                     </td>
@@ -1023,19 +909,18 @@ const handleRowClick = useCallback((song: Song, list: Song[], rowIdx: number, e:
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
+/** Format sebagai teks tenang: "FLAC 24/96". Hi-res diberi warna aksen. */
 function FormatBadge({ song }: { song: Song }) {
   const q = getQualityFromSong(song);
-  const fmt = (song.format ?? "").toUpperCase();
-  const isLossless = q?.tier === "lossless";
-  const label = q?.shortLabel ?? fmt;
+  const codec = (song.format ?? "").toUpperCase() || "—";
+  const bits = song.bits_per_sample;
+  const khz = song.sample_rate ? song.sample_rate / 1000 : null;
+  const detail = bits && khz ? `${bits}/${Number.isInteger(khz) ? khz : khz.toFixed(1)}` : null;
+  const hiRes = q?.tier === "lossless" && ((bits ?? 0) > 16 || (song.sample_rate ?? 0) > 48000);
   return (
-    <span style={{
-      fontSize: 10, fontFamily: "monospace", padding: "2px 5px", borderRadius: 4,
-      background: isLossless ? "rgba(16,185,129,0.1)" : "rgba(99,102,241,0.1)",
-      border: `1px solid ${isLossless ? "rgba(16,185,129,0.3)" : "rgba(99,102,241,0.3)"}`,
-      color: isLossless ? "#34D399" : "#818CF8", whiteSpace: "nowrap",
-    }}>
-      {label}
+    <span className="lib-format" title={q?.shortLabel ?? codec}>
+      <span className={hiRes ? "is-hires" : undefined}>{codec}</span>
+      {detail && <span className="lib-format-detail">{detail}</span>}
     </span>
   );
 }

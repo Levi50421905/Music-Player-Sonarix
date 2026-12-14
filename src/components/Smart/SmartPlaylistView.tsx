@@ -12,6 +12,8 @@ import {
   generateMoodPlaylist,
   buildMixFromMoods,
   MOOD_CATEGORIES,
+  moodName,
+  moodDesc,
   type MoodCategory,
   type MoodContext,
 } from "../../lib/moodEngine";
@@ -20,25 +22,29 @@ import { getEqPresetForHour } from "../../lib/moodEqPresets";
 import { audioEngine } from "../../lib/audioEngine";
 import { generateSmartQueue } from "../../lib/smartShuffle";
 import { useLang } from "../../lib/i18n";
+import { EmptyState, PageIcons } from "../ui/Page";
+import CoverMosaic from "../ui/CoverMosaic";
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60) | 0).padStart(2, "0")}`;
 
 interface Props {
-  onPlay: (songs: Song[], startIndex?: number) => void;
+  onPlay: (songs: Song[], startIndex?: number, contextName?: string) => void;
 }
 
 export default function SmartPlaylistView({ onPlay }: Props) {
   const { t, lang } = useLang();
   const { songs } = useLibraryStore();
   const { history } = usePlayerStore();
+  const currentId = usePlayerStore(st => st.currentSong?.id);
+  const L = (id: string, en: string) => (lang === "id" ? id : en);
   const ctx = useMemo(() => detectMoodContext(undefined, lang), [lang]);
   const [selected, setSelected] = useState<MoodCategory | "mix" | null>("mix");
   const [preview, setPreview] = useState<Song[]>([]);
   const [mixMoodIds, setMixMoodIds] = useState<string[]>([]);
 
   const smartMix = useMemo(
-    () => buildSmartMix(songs, history, ctx),
-    [songs, history, ctx],
+    () => buildSmartMix(songs, history, ctx, lang),
+    [songs, history, ctx, lang],
   );
 
   const generate = useCallback((mood: MoodCategory) => {
@@ -93,212 +99,150 @@ export default function SmartPlaylistView({ onPlay }: Props) {
   );
 
   const totalMin = Math.round(preview.reduce((a, s) => a + (s.duration || 0), 0) / 60);
-
-  const handleSmartShuffle = useCallback(() => {
-    const pool = preview.length > 0 ? preview : smartMix.songs;
-    const shuffled = generateSmartQueue(pool, history);
-    if (shuffled.length > 0) onPlay(shuffled, 0);
-  }, [preview, smartMix.songs, history, onPlay]);
+  const totalText = lang === "id"
+    ? (totalMin >= 60 ? `${Math.floor(totalMin / 60)} jam ${totalMin % 60} menit` : `${totalMin} menit`)
+    : `${totalMin} min`;
+  const showBpm = selected !== "mix" && !!selected?.byTempo;
 
   const activeMeta = selected === "mix"
     ? { name: smartMix.name, desc: smartMix.description, color: smartMix.color, reason: smartMix.reason }
     : selected
-      ? { name: selected.name, desc: selected.desc, color: selected.color, reason: `${preview.length} tracks matched` }
+      ? { name: moodName(selected, lang), desc: moodDesc(selected, lang), color: selected.color, reason: "" }
       : null;
 
-  return (
-    <div style={{ display: "flex", gap: 18, height: "100%" }}>
-      <div style={{ width: 260, flexShrink: 0, display: "flex", flexDirection: "column" }}>
-        <div style={{ marginBottom: 14 }}>
-          <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", letterSpacing: "-0.3px" }}>
-            {t.smartMoodTitle}
-          </h3>
-          <p style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 3, lineHeight: 1.5 }}>
-            {t.smartDetect} <strong style={{ color: ctx.color }}>{ctx.label}</strong>
-            {" · "}{ctx.hour}:00{ctx.isWeekend ? ` · ${t.weekend}` : ""}
-          </p>
-        </div>
+  const activeName = activeMeta?.name ?? "Cerdas";
 
-        {/* Context mix card */}
-        <button
-          onClick={() => { setSelected("mix"); setPreview(smartMix.songs); }}
-          style={{
-            display: "flex", flexDirection: "column", gap: 6,
-            padding: "12px 13px", borderRadius: "var(--radius-lg, 12px)", marginBottom: 10,
-            border: `1px solid ${selected === "mix" ? smartMix.color + "55" : "var(--border)"}`,
-            background: selected === "mix" ? `${smartMix.color}12` : "var(--bg-overlay)",
-            cursor: "pointer", textAlign: "left", fontFamily: "inherit",
-          }}
-        >
-          <span style={{ fontSize: 10, fontWeight: 700, color: smartMix.color, textTransform: "uppercase", letterSpacing: "0.08em" }}>
-            {t.smartNowRecommend}
+  const handleSmartShuffle = useCallback(() => {
+    const pool = preview.length > 0 ? preview : smartMix.songs;
+    const shuffled = generateSmartQueue(pool, history);
+    if (shuffled.length > 0) onPlay(shuffled, 0, activeName);
+  }, [preview, smartMix.songs, history, onPlay, activeName]);
+
+  const toggleMixMood = (id: string) => {
+    setMixMoodIds(prev => {
+      const next = prev.includes(id)
+        ? prev.filter(x => x !== id)
+        : prev.length < 3 ? [...prev, id] : prev;
+      if (next.length > 0) {
+        setPreview(buildMixFromMoods(next, songs, ctx));
+        setSelected("mix");
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="split">
+      <aside className="split-side">
+        <p className="count-note" style={{ whiteSpace: "normal", lineHeight: 1.5 }}>
+          {L("Suasana sekarang", "Right now")}: <strong style={{ color: ctx.color }}>{ctx.label}</strong>
+          {" · "}{String(ctx.hour).padStart(2, "0")}:00{ctx.isWeekend ? ` · ${t.weekend}` : ""}
+        </p>
+
+        <button className={`side-item${selected === "mix" && mixMoodIds.length === 0 ? " is-on" : ""}`}
+          onClick={() => { setSelected("mix"); setMixMoodIds([]); setPreview(smartMix.songs); }}>
+          <span className="side-item-mark" style={{ background: smartMix.color }} />
+          <span className="side-item-text">
+            <span className="side-item-sub" style={{ color: smartMix.color, fontWeight: 600 }}>{L("Disarankan untuk sekarang", "Suggested for now")}</span>
+            <span className="side-item-title">{smartMix.name}</span>
+            <span className="side-item-sub">{smartMix.songs.length} {L("lagu", "songs")}</span>
           </span>
-          <span style={{ fontWeight: 700, fontSize: 13, color: "var(--text-primary)" }}>{smartMix.name}</span>
-          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{t.smartTracksShuffle(smartMix.songs.length)}</span>
         </button>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, overflowY: "auto" }}>
-          <p style={{ fontSize: 10, fontWeight: 700, color: "var(--text-faint)", textTransform: "uppercase", letterSpacing: "0.08em", marginBottom: 4 }}>
-            {t.mixBuilder}
-          </p>
-          {MOOD_CATEGORIES.slice(0, 6).map(mood => (
-            <label key={mood.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11, cursor: "pointer", padding: "2px 0" }}>
-              <input
-                type="checkbox"
-                checked={mixMoodIds.includes(mood.id)}
-                onChange={() => {
-                  setMixMoodIds(prev => {
-                    const next = prev.includes(mood.id)
-                      ? prev.filter(id => id !== mood.id)
-                      : prev.length < 3 ? [...prev, mood.id] : prev;
-                    if (next.length > 0) {
-                      const mixed = buildMixFromMoods(next, songs, ctx);
-                      setPreview(mixed);
-                      setSelected("mix");
-                    }
-                    return next;
-                  });
-                }}
-                style={{ accentColor: mood.color }}
-              />
-              <span style={{ color: mood.color }}>{mood.name}</span>
-            </label>
-          ))}
-          {mixMoodIds.length >= 2 && (
-            <button onClick={() => {
-              const mixed = buildMixFromMoods(mixMoodIds, songs, ctx);
-              setPreview(mixed);
-              onPlay(mixed, 0);
-            }} style={{
-              marginTop: 6, padding: "6px 10px", borderRadius: 8, fontSize: 11, fontWeight: 600,
-              background: "var(--accent-dim)", border: "1px solid var(--accent-border)",
-              color: "var(--accent-light)", cursor: "pointer", fontFamily: "inherit",
-            }}>Putar Mix ({mixMoodIds.length} mood)</button>
-          )}
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 4, overflowY: "auto", marginTop: 12 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <span className="section-label" style={{ padding: "4px 2px 6px" }}>{L("Mood", "Moods")}</span>
           {moodStats.map(({ mood, count }) => (
             <MoodCard
-              key={mood.id} mood={mood} count={count}
+              key={mood.id} mood={mood} count={count} L={L}
               isActive={selected !== "mix" && selected?.id === mood.id}
-              onClick={() => generate(mood)}
+              onClick={() => { setMixMoodIds([]); generate(mood); }}
             />
           ))}
         </div>
-      </div>
 
-      <div style={{ width: 1, background: "var(--border-subtle)", flexShrink: 0 }} />
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <span className="section-label" style={{ padding: "4px 2px 0" }}>{L("Campur 2–3 mood", "Blend 2–3 moods")}</span>
+          <div className="chip-group">
+            {MOOD_CATEGORIES.slice(0, 6).map(mood => {
+              const on = mixMoodIds.includes(mood.id);
+              return (
+                <button key={mood.id} className={`chip${on ? " is-on" : ""}`} aria-pressed={on}
+                  disabled={!on && mixMoodIds.length >= 3}
+                  onClick={() => toggleMixMood(mood.id)}>
+                  <span className="chip-dot" style={{ background: mood.color }} />
+                  {moodName(mood, lang)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </aside>
 
-      <div style={{ flex: 1, overflow: "auto" }}>
+      <section className="split-main">
         {!activeMeta ? (
-          <EmptySmart />
+          <EmptyState icon={PageIcons.music(36)} title={L("Pilih mood di kiri", "Pick a mood on the left")} />
         ) : (
           <>
-            <div style={{
-              display: "flex", alignItems: "center", gap: 14,
-              marginBottom: 18, padding: "14px 16px",
-              background: `${activeMeta.color}0f`,
-              border: `1px solid ${activeMeta.color}28`,
-              borderRadius: "var(--radius-lg, 12px)",
-            }}>
-              <div style={{
-                width: 48, height: 48, borderRadius: "var(--radius-md, 8px)", flexShrink: 0,
-                background: `linear-gradient(135deg, ${activeMeta.color}, ${activeMeta.color}aa)`,
-                display: "flex", alignItems: "center", justifyContent: "center",
-                color: "white", fontSize: 20, fontWeight: 700,
-              }}>♪</div>
-              <div style={{ flex: 1 }}>
-                <h2 style={{ fontWeight: 700, fontSize: 16, color: "var(--text-primary)", margin: 0 }}>{activeMeta.name}</h2>
-                <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>{activeMeta.desc}</p>
-                <p style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 3 }}>
-                  {preview.length} tracks · {totalMin} min · {activeMeta.reason}
-                </p>
+            <div className="detail-hero">
+              <div className="smart-art" style={{ "--mood": activeMeta.color } as React.CSSProperties}>
+                <CoverMosaic songs={preview} fallback={PageIcons.music(40)} />
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6, flexShrink: 0 }}>
-                <button
-                  onClick={() => preview.length > 0 && onPlay(preview, 0)}
-                  disabled={preview.length === 0}
-                  style={{
-                    padding: "8px 16px", borderRadius: "var(--radius-md, 8px)",
-                    background: activeMeta.color, border: "none", color: "white",
-                    cursor: preview.length > 0 ? "pointer" : "not-allowed",
-                    fontFamily: "inherit", fontWeight: 600, fontSize: 12,
-                    opacity: preview.length === 0 ? 0.5 : 1,
-                  }}
-                >Play all</button>
-                <button
-                  onClick={handleSmartShuffle}
-                  disabled={preview.length === 0}
-                  style={{
-                    padding: "7px 14px", borderRadius: "var(--radius-md, 8px)",
-                    background: "transparent", border: `1px solid ${activeMeta.color}55`,
-                    color: activeMeta.color, cursor: preview.length > 0 ? "pointer" : "not-allowed",
-                    fontFamily: "inherit", fontWeight: 600, fontSize: 11,
-                    opacity: preview.length === 0 ? 0.5 : 1,
-                  }}
-                >Smart shuffle</button>
+              <div className="detail-text">
+                <span className="detail-kicker smart-kicker" style={{ "--mood": activeMeta.color } as React.CSSProperties}>{mixMoodIds.length > 1 ? L("Campuran mood", "Mood blend") : selected === "mix" ? L("Disarankan untuk sekarang", "Suggested for now") : "Mood"}</span>
+                <h2 className="detail-title">{mixMoodIds.length > 1 ? MOOD_CATEGORIES.filter(m => mixMoodIds.includes(m.id)).map(m => moodName(m, lang)).join(" + ") : activeMeta.name}</h2>
+                <span className="detail-meta">{activeMeta.desc}</span>
+                <span className="detail-path">{[`${preview.length} ${L("lagu", "songs")}`, preview.length ? totalText : "", activeMeta.reason].filter(Boolean).join(" · ")}</span>
+                <div className="detail-actions">
+                  <button className="btn is-primary" disabled={preview.length === 0} onClick={() => preview.length > 0 && onPlay(preview, 0, activeName)}>
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden><polygon points="6 4 20 12 6 20 6 4" /></svg>
+                    {L("Putar", "Play")}
+                  </button>
+                  <button className="btn" disabled={preview.length === 0} onClick={handleSmartShuffle}
+                    title={L("Acak dengan menghindari lagu yang baru saja diputar", "Shuffle while avoiding recently played songs")}>
+                    {L("Acak cerdas", "Smart shuffle")}
+                  </button>
+                </div>
               </div>
             </div>
 
             {preview.length === 0 ? (
-              <p style={{ textAlign: "center", color: "var(--text-muted)", fontSize: 13, padding: 32 }}>
-                Tidak ada lagu yang cocok. Coba scan ulang library atau rating lebih banyak lagu.
-              </p>
+              <EmptyState title={L("Belum ada lagu yang cocok", "No matching songs yet")}>
+                {L("Beri rating pada lebih banyak lagu atau pindai ulang pustaka supaya mood ini terisi.", "Rate more songs or rescan your library to fill this mood.")}
+              </EmptyState>
             ) : (
-              preview.map((song, i) => (
-                <div key={song.id} onClick={() => onPlay(preview, i)}
-                  style={{
-                    display: "flex", alignItems: "center", gap: 11,
-                    padding: "7px 10px", borderRadius: "var(--radius-md, 8px)",
-                    marginBottom: 2, cursor: "pointer",
-                  }}
-                  onMouseEnter={e => (e.currentTarget.style.background = "rgba(255,255,255,0.04)")}
-                  onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-                >
-                  <span style={{ width: 22, textAlign: "center", fontSize: 11, color: "var(--text-faint)", fontFamily: "monospace" }}>{i + 1}</span>
-                  <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={36} />
-                  <div style={{ flex: 1, overflow: "hidden" }}>
-                    <div style={{ fontWeight: 500, fontSize: 13, color: "var(--text-primary)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{song.title}</div>
-                    <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{song.artist}</div>
+              <div className="track-list">
+                {preview.map((song, i) => (
+                  <div key={song.id} className={`track-row${song.id === currentId ? " is-current" : ""}`} onClick={() => onPlay(preview, i, activeName)}>
+                    <span className="track-num">{i + 1}</span>
+                    <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={38} />
+                    <div className="track-text">
+                      <span className="track-title">{song.title}</span>
+                      <span className="track-sub">{song.artist}</span>
+                    </div>
+                    {showBpm && <span className="track-meta smart-bpm">{song.bpm ? `${Math.round(song.bpm)} BPM` : "—"}</span>}
+                    <span className="track-meta">{fmt(Math.floor(song.duration))}</span>
                   </div>
-                  {song.bpm && <span style={{ fontSize: 10, fontFamily: "monospace", color: "var(--text-muted)" }}>{Math.round(song.bpm)} BPM</span>}
-                  <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace" }}>{fmt(Math.floor(song.duration))}</span>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </>
         )}
-      </div>
+      </section>
     </div>
   );
 }
 
-function EmptySmart() {
-  return (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", height: "100%", gap: 10, textAlign: "center" }}>
-      <div style={{ width: 56, height: 56, borderRadius: 16, background: "var(--accent-dim)", border: "1px solid var(--accent-border)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}>✦</div>
-      <p style={{ fontSize: 13, color: "var(--text-muted)" }}>Pilih mood atau mix di kiri</p>
-    </div>
-  );
-}
-
-function MoodCard({ mood, count, isActive, onClick }: {
+function MoodCard({ mood, count, isActive, onClick, L }: {
   mood: MoodCategory; count: number; isActive: boolean; onClick: () => void;
+  L: (id: string, en: string) => string;
 }) {
   return (
-    <button onClick={onClick} style={{
-      display: "flex", alignItems: "center", gap: 11,
-      padding: "9px 11px", borderRadius: "var(--radius-md, 8px)",
-      border: `1px solid ${isActive ? mood.color + "45" : "var(--border)"}`,
-      background: isActive ? `${mood.color}10` : "transparent",
-      cursor: "pointer", textAlign: "left", width: "100%", fontFamily: "inherit",
-    }}>
-      <div style={{ width: 3, height: 28, borderRadius: 2, flexShrink: 0, background: count > 0 ? mood.color : "var(--border-medium)" }} />
-      <div style={{ flex: 1, overflow: "hidden" }}>
-        <div style={{ fontWeight: 600, fontSize: 13, color: isActive ? "var(--text-primary)" : "var(--text-secondary)" }}>{mood.name}</div>
-        <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 1 }}>{count > 0 ? `${count} tracks` : "No tracks"}</div>
-      </div>
+    <button className={`side-item${isActive ? " is-on" : ""}`} onClick={onClick}>
+      <span className="side-item-mark" style={{ background: count > 0 ? mood.color : "var(--border-medium)" }} />
+      <span className="side-item-text">
+        <span className="side-item-title">{moodName(mood)}</span>
+        <span className="side-item-sub">{count > 0 ? `${count} ${L("lagu", "songs")}` : L("Belum ada lagu", "No songs yet")}</span>
+      </span>
     </button>
   );
 }

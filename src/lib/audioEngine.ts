@@ -30,7 +30,80 @@ export type PreloadState = "loading" | "ready" | null;
 export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1_000, 2_000, 4_000, 8_000, 16_000];
 
 // ─── Config ───────────────────────────────────────────────────────────────────
-const NEEDS_DECODE        = new Set(["flac", "ape", "wma", "alac", "m4a", "mp4", "m4b", "aac"]);
+const NEEDS_DECODE        = new Set(["flac", "alac", "m4a", "mp4", "m4b", "aac"]);
+/** Format yang bisa diputar langsung oleh WebView (Chromium). Diputar langsung
+ *  tanpa menunggu decode ke WAV; decode hanya dipakai kalau pemutaran langsung
+ *  gagal (mis. M4A berisi ALAC). */
+const NATIVE_FIRST        = new Set(["flac", "m4a", "mp4", "m4b", "aac"]);
+/** File yang terbukti (atau diketahui, mis. ALAC) tidak bisa diputar langsung
+ *  — selalu di-decode. Yang terbukti gagal disimpan agar sesi berikutnya tidak
+ *  perlu mencoba lagi. */
+const NATIVE_FAILED_KEY   = "Sonarix-native-failed";
+const nativeFailed        = new Set<string>();
+const nativeFailedSaved   = new Set<string>(
+  (() => { try { return JSON.parse(localStorage.getItem(NATIVE_FAILED_KEY) ?? "[]") as string[]; } catch { return []; } })(),
+);
+nativeFailedSaved.forEach(p => nativeFailed.add(p));
+function canTryNative(filePath: string): boolean {
+  return NATIVE_FIRST.has(getExt(filePath)) && !nativeFailed.has(filePath);
+}
+function recordNativeFailure(filePath: string): void {
+  nativeFailed.add(filePath);
+  if (nativeFailedSaved.has(filePath)) return;
+  nativeFailedSaved.add(filePath);
+  try { localStorage.setItem(NATIVE_FAILED_KEY, JSON.stringify([...nativeFailedSaved].slice(-3000))); } catch { /* penuh */ }
+}
+
+/** Tandai file yang codec-nya diketahui tidak didukung WebView (mis. ALAC). */
+export function markNeedsDecode(filePath: string): void {
+  if (NEEDS_DECODE.has(getExt(filePath))) nativeFailed.add(filePath);
+}
+
+/** Siapkan lagu-lagu di sekitar posisi sekarang: yang butuh decode langsung
+ *  di-decode di latar belakang supaya next/prev tidak menunggu. */
+export function prefetchTracks(paths: (string | null | undefined)[]): void {
+  for (const p of paths) {
+    if (!p) continue;
+    if (canTryNative(p)) probeNative(p);
+    else enqueueBgDecode(p);
+  }
+}
+
+/** Cek ringan (hanya header) apakah WebView bisa memutar file ini langsung.
+ *  Kalau tidak, catat dan decode di latar belakang sebelum lagunya tiba. */
+const probed = new Set<string>();
+function probeNative(filePath: string): void {
+  if (probed.has(filePath)) return;
+  probed.add(filePath);
+  const el = new Audio();
+  el.preload = "metadata";
+  el.crossOrigin = "anonymous";
+  el.muted = true;
+  let finished = false;
+  const done = () => { finished = true; el.removeAttribute("src"); el.load(); };
+  const timer = setTimeout(done, 8000);
+  el.addEventListener("loadedmetadata", () => { clearTimeout(timer); done(); }, { once: true });
+  el.addEventListener("error", () => {
+    if (finished) return; // dari pengosongan src, bukan kegagalan sungguhan
+    clearTimeout(timer);
+    if (el.error?.code === 4) {
+      recordNativeFailure(filePath);
+      enqueueBgDecode(filePath);
+    }
+    done();
+  }, { once: true });
+  el.src = toAssetUrl(filePath);
+}
+
+/** URL untuk membaca data audio (waveform): file asli kalau bisa diputar
+ *  langsung, kalau tidak hasil decode yang sudah ada di cache. */
+export async function getWaveformSourceUrl(filePath: string): Promise<string | null> {
+  if (!NEEDS_DECODE.has(getExt(filePath)) || canTryNative(filePath)) return toAssetUrl(filePath);
+  try {
+    const cached: string = await invoke("get_cache_path", { sourcePath: filePath });
+    return cached ? toAssetUrl(cached) : null;
+  } catch { return null; }
+}
 const CACHE_MAX_BYTES     = 1_073_741_824; // 1 GB
 const MAX_BG_DECODE       = 2;
 const VOLUME_RAMP_S       = 0.06;
@@ -92,7 +165,9 @@ async function fetchArrayBuffer(url: string): Promise<ArrayBuffer | null> {
       }
     }
     if (buf && buf.byteLength < 80 * 1024 * 1024) {
+      // Simpan hanya beberapa terakhir — tiap buffer bisa puluhan MB.
       arrayBufferCache.set(url, buf);
+      while (arrayBufferCache.size > 2) arrayBufferCache.delete(arrayBufferCache.keys().next().value as string);
     }
     return buf ?? null;
   } catch {
@@ -107,6 +182,11 @@ let bgDecodeActive = 0;
 async function getPlayableUrl(filePath: string, seq: number, playSeqRef: { v: number }): Promise<string> {
   const ext = getExt(filePath);
   if (!NEEDS_DECODE.has(ext)) return toAssetUrl(filePath);
+  if (canTryNative(filePath)) return toAssetUrl(filePath);
+  return getDecodedUrl(filePath, seq, playSeqRef);
+}
+
+async function getDecodedUrl(filePath: string, seq: number, playSeqRef: { v: number }): Promise<string> {
 
   try {
     const cached: string = await invoke("get_cache_path", { sourcePath: filePath });
@@ -116,15 +196,21 @@ async function getPlayableUrl(filePath: string, seq: number, playSeqRef: { v: nu
     if ((e as Error)?.message === "stale") throw e;
   }
 
-  if (!decodeInFlight.has(filePath)) {
-    const p = invoke<string>("decode_audio_to_cache", { path: filePath })
+  const diskPath = await startDecode(filePath);
+  if (seq !== playSeqRef.v) throw new Error("stale");
+  return toAssetUrl(diskPath);
+}
+
+/** Mulai (atau ikut menunggu) decode sebuah file. Decode latar belakang dan
+ *  decode saat diputar memakai janji yang sama, jadi tidak pernah dobel. */
+function startDecode(filePath: string): Promise<string> {
+  let p = decodeInFlight.get(filePath);
+  if (!p) {
+    p = invoke<string>("decode_audio_to_cache", { path: filePath })
       .finally(() => decodeInFlight.delete(filePath));
     decodeInFlight.set(filePath, p);
   }
-
-  const diskPath = await decodeInFlight.get(filePath)!;
-  if (seq !== playSeqRef.v) throw new Error("stale");
-  return toAssetUrl(diskPath);
+  return p;
 }
 
 const bgDecodeQueue: string[] = [];
@@ -135,13 +221,13 @@ async function processBgDecodeQueue() {
   bgDecodeRunning = true;
   while (bgDecodeQueue.length > 0 && bgDecodeActive < MAX_BG_DECODE) {
     const filePath = bgDecodeQueue.shift()!;
-    if (!NEEDS_DECODE.has(getExt(filePath))) continue;
+    if (!NEEDS_DECODE.has(getExt(filePath)) || canTryNative(filePath)) continue;
     if (decodeInFlight.has(filePath)) continue;
     bgDecodeActive++;
     (async () => {
       try {
         const cached: string = await invoke("get_cache_path", { sourcePath: filePath });
-        if (!cached) await invoke("decode_audio_to_cache", { path: filePath });
+        if (!cached) await startDecode(filePath);
       } catch { /* silent */ }
       finally { bgDecodeActive = Math.max(0, bgDecodeActive - 1); processBgDecodeQueue(); }
     })();
@@ -150,7 +236,7 @@ async function processBgDecodeQueue() {
 }
 
 export function enqueueBgDecode(filePath: string) {
-  if (!NEEDS_DECODE.has(getExt(filePath))) return;
+  if (!NEEDS_DECODE.has(getExt(filePath)) || canTryNative(filePath)) return;
   if (bgDecodeQueue.includes(filePath)) return;
   if (decodeInFlight.has(filePath)) return;
   bgDecodeQueue.unshift(filePath);
@@ -258,6 +344,8 @@ function waitForCanPlay(el: HTMLAudioElement, timeoutMs = 3000): Promise<void> {
   });
 }
 
+
+
 // ─── AudioEngine ─────────────────────────────────────────────────────────────
 export class AudioEngine {
   private ctx:       AudioContext | null = null;
@@ -312,6 +400,7 @@ export class AudioEngine {
   private _errorFiredForToken = -1;
   private _isDecoding = false;
   private _unblockRetriedForToken = -1;
+  private _decodeFallbackToken = -1;
 
   private _wasPlayingBeforeBlur = false;
   private _audioFocusEnabled = true;
@@ -352,6 +441,13 @@ export class AudioEngine {
 
       const path = this._currentPath ?? "";
       const myToken = this._playToken;
+
+      // Format "native-first" gagal diputar langsung → decode lalu putar ulang.
+      if (path && canTryNative(path) && el.src === toAssetUrl(path)) {
+        void this._fallbackToDecode(path, myToken);
+        return;
+      }
+
       const retryAfterUnblock = async () => {
         if (!path || this._unblockRetriedForToken === myToken) return false;
         this._unblockRetriedForToken = myToken;
@@ -404,6 +500,11 @@ export class AudioEngine {
     });
 
     this.preloadEl.addEventListener("error", () => {
+      // src="" juga memicu error — abaikan.
+      if (this.preloadPath && this.preloadEl?.src && this.preloadEl.src === toAssetUrl(this.preloadPath) && canTryNative(this.preloadPath)) {
+        recordNativeFailure(this.preloadPath);
+        enqueueBgDecode(this.preloadPath);
+      }
       if (this.preloadPath) {
         console.warn("[AudioEngine] Preload error for:", this.preloadPath);
         this.preloadPath = null;
@@ -698,7 +799,7 @@ export class AudioEngine {
       ) {
         url = this.preloadEl.src;
       } else {
-        const needsDecode = NEEDS_DECODE.has(getExt(filePath));
+        const needsDecode = NEEDS_DECODE.has(getExt(filePath)) && !canTryNative(filePath);
         if (needsDecode) this._isDecoding = true;
         url = await getPlayableUrl(filePath, myToken, this._seqRef);
         this._isDecoding = false;
@@ -721,7 +822,9 @@ export class AudioEngine {
   // ── play() ────────────────────────────────────────────────────────────────
   async play(filePath: string): Promise<void> {
     await this.ensureInit();
-    await tryUnblockFile(filePath);
+    // Jangan ditunggu: IPC ini bisa antre ratusan ms. Kalau file memang
+    // terblokir, jalur error di bawah akan unblock lalu mencoba lagi.
+    void tryUnblockFile(filePath);
 
     // [FIX #5] Resume AudioContext secara agresif — jangan hanya cek suspended
     if (this.ctx) {
@@ -762,9 +865,14 @@ export class AudioEngine {
 
       if (meta.replayGain !== 0) {
         this._applyReplayGain(meta.replayGain, true);
-      } else if (this._replayGainEnabled && resolvedUrl) {
+      } else if (this._replayGainEnabled) {
+        // Analisis loudness membaca & men-decode seluruh file — tunggu lagu
+        // berjalan dulu supaya tidak memperlambat next/prev.
+        await new Promise(r => setTimeout(r, 4000));
+        const analyzeUrl = resolvedUrl;
+        if (myToken !== this._playToken || !analyzeUrl) return;
         try {
-          const buf = await fetchArrayBuffer(resolvedUrl);
+          const buf = await fetchArrayBuffer(analyzeUrl);
           if (!buf || myToken !== this._playToken) return;
           const computed = await analyzeLoudnessFromBuffer(buf);
           if (myToken !== this._playToken) return;
@@ -788,7 +896,7 @@ export class AudioEngine {
       ) {
         url = this.preloadEl.src;
       } else {
-        const needsDecode = NEEDS_DECODE.has(getExt(filePath));
+        const needsDecode = NEEDS_DECODE.has(getExt(filePath)) && !canTryNative(filePath);
         if (needsDecode) this._isDecoding = true;
         url = await getPlayableUrl(filePath, myToken, this._seqRef);
         this._isDecoding = false;
@@ -830,6 +938,28 @@ export class AudioEngine {
     this.preloadPath = null;
   }
 
+  /** Dipanggil saat file "native-first" ternyata tidak bisa diputar langsung. */
+  private async _fallbackToDecode(path: string, token: number): Promise<void> {
+    if (this._decodeFallbackToken === token) return;
+    this._decodeFallbackToken = token;
+    recordNativeFailure(path);
+    console.warn("[AudioEngine] Pemutaran langsung gagal, decode dulu:", path);
+    this._isDecoding = true;
+    let url: string;
+    try {
+      url = await getDecodedUrl(path, token, this._seqRef);
+    } catch (err) {
+      this._isDecoding = false;
+      if ((err as Error)?.message === "stale" || token !== this._playToken) return;
+      this._errorFiredForToken = token;
+      this._onError?.(path, "Gagal memuat file audio — pastikan file tidak corrupt");
+      return;
+    }
+    this._isDecoding = false;
+    if (token !== this._playToken) return;
+    await this._playDirect(url, token, true);
+  }
+
   private async _playDirect(url: string, token: number, isRetry = false): Promise<void> {
     await this._loadDirect(url, token);
     if (token !== this._playToken) return;
@@ -844,6 +974,11 @@ export class AudioEngine {
     } catch (e) {
       const errName = (e as Error)?.name;
       if (errName === "AbortError") return;
+      const curPath = this._currentPath ?? "";
+      if (errName === "NotSupportedError" && curPath && canTryNative(curPath)) {
+        await this._fallbackToDecode(curPath, token);
+        return;
+      }
       if (errName === "NotAllowedError") {
         try {
           if (this.ctx) await this.ctx.resume();
@@ -898,6 +1033,22 @@ export class AudioEngine {
       await waitForCanPlay(inEl, 5000);
     } catch { /* timeout, coba tetap */ }
     if (token !== this._playToken) return;
+
+    // Pemutaran langsung tidak didukung (mis. ALAC) → pakai hasil decode.
+    const path = this._currentPath;
+    if (inEl.error && path && canTryNative(path)) {
+      recordNativeFailure(path);
+      this._isDecoding = true;
+      try {
+        url = await getDecodedUrl(path, token, this._seqRef);
+      } catch { this._isDecoding = false; return; }
+      this._isDecoding = false;
+      if (token !== this._playToken) return;
+      inEl.src = url;
+      inEl.load();
+      await waitForCanPlay(inEl, 5000);
+      if (token !== this._playToken) return;
+    }
 
     const now = this.ctx.currentTime;
 

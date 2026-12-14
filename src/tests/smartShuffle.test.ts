@@ -75,11 +75,12 @@ describe("calculateScore", () => {
     expect(scoreNoHistory).toBeGreaterThan(0);
   });
 
-  it("score selalu minimal 0.1 (tidak ada lagu yang score-nya 0)", () => {
+  it("score selalu minimal 0.05 (tidak ada lagu yang score-nya 0)", () => {
     const song = makeSong(1, 1); // rating terendah
     const recentHistory: PlayRecord[] = [makeHistory(1, 5)]; // baru 5 menit diputar
 
-    expect(calculateScore(song, recentHistory)).toBeGreaterThanOrEqual(0.1);
+    // Batas bawah sesuai kontrak di smartShuffle.ts: Math.max(0.05, score)
+    expect(calculateScore(song, recentHistory)).toBeGreaterThanOrEqual(0.05);
   });
 
   it("lagu tanpa rating menggunakan default 3 bintang", () => {

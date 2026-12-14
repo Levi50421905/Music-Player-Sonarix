@@ -118,6 +118,7 @@ export function buildSmartMix(
   songs: Song[],
   history: PlayRecord[],
   ctx: MoodContext,
+  lang: Lang = getLang(),
 ): SmartMix {
   const contextSongs = buildContextPlaylist(songs, ctx, 60);
   const pool = contextSongs.length >= 8 ? contextSongs : songs;
@@ -125,11 +126,15 @@ export function buildSmartMix(
 
   return {
     id: `mix-${ctx.timeSlot}`,
-    name: `${ctx.label} Mix`,
-    description: `Smart mix for ${ctx.description.toLowerCase()}${ctx.isWeekend ? " · weekend" : ""}`,
+    name: lang === "id" ? `Mix ${ctx.label.toLowerCase()}` : `${ctx.label} Mix`,
+    description: lang === "id"
+      ? `Dipilih otomatis: ${ctx.description.toLowerCase()}${ctx.isWeekend ? ", akhir pekan" : ""}`
+      : `Smart mix for ${ctx.description.toLowerCase()}${ctx.isWeekend ? " · weekend" : ""}`,
     color: ctx.color,
     songs: mixed,
-    reason: `Detected ${ctx.label} (${ctx.hour}:00) · ${mixed.length} tracks curated`,
+    reason: lang === "id"
+      ? `disusun ${String(ctx.hour).padStart(2, "0")}:00`
+      : `Detected ${ctx.label} (${ctx.hour}:00) · ${mixed.length} tracks curated`,
   };
 }
 
@@ -137,6 +142,11 @@ export interface MoodCategory {
   id: string;
   name: string;
   desc: string;
+  /** Nama dan keterangan berbahasa Indonesia. */
+  nameId?: string;
+  descId?: string;
+  /** Mood yang ditentukan oleh tempo — kolom BPM relevan di daftarnya. */
+  byTempo?: boolean;
   color: string;
   score: (song: Song, ctx: MoodContext) => number;
   minScore: number;
@@ -146,12 +156,14 @@ export interface MoodCategory {
 export const MOOD_CATEGORIES: MoodCategory[] = [
   {
     id: "now", name: "Right Now", desc: "Auto-detected for current time",
+    nameId: "Untuk saat ini", descId: "Cocok dengan jam sekarang",
     color: "#7C3AED",
     score: (s, ctx) => scoreSongForContext(s, ctx),
     minScore: 0.5, maxTracks: 40,
   },
   {
     id: "energy", name: "High Energy", desc: "Fast tracks, high BPM",
+    nameId: "Penuh energi", descId: "Lagu cepat dengan tempo tinggi", byTempo: true,
     color: "#EF4444",
     score: (s) => {
       const bpm = s.bpm ?? 0;
@@ -162,6 +174,7 @@ export const MOOD_CATEGORIES: MoodCategory[] = [
   },
   {
     id: "chill", name: "Chill", desc: "Slow tempo, relaxed",
+    nameId: "Santai", descId: "Tempo pelan dan tenang", byTempo: true,
     color: "#06B6D4",
     score: (s) => {
       const bpm = s.bpm ?? 80;
@@ -172,6 +185,7 @@ export const MOOD_CATEGORIES: MoodCategory[] = [
   },
   {
     id: "focus", name: "Focus", desc: "Steady tempo for concentration",
+    nameId: "Fokus", descId: "Tempo stabil untuk berkonsentrasi", byTempo: true,
     color: "#3B82F6",
     score: (s) => {
       const bpm = s.bpm ?? 0;
@@ -181,29 +195,36 @@ export const MOOD_CATEGORIES: MoodCategory[] = [
   },
   {
     id: "top", name: "Top Rated", desc: "4 stars and above",
+    nameId: "Rating tertinggi", descId: "Bintang 4 ke atas",
     color: "#F59E0B",
     score: (s) => (s.stars ?? 0) - 3.5,
     minScore: 0.5, maxTracks: 50,
   },
   {
     id: "forgotten", name: "Forgotten Gems", desc: "Never played before",
+    nameId: "Belum pernah diputar", descId: "Lagu di pustaka yang belum sempat kamu dengar",
     color: "#8B5CF6",
     score: (s) => (s.play_count ?? 0) === 0 ? 1 : -1,
     minScore: 0.9, maxTracks: 40,
   },
   {
     id: "weekend", name: "Weekend Vibes", desc: "Upbeat picks for Sat/Sun",
+    nameId: "Akhir pekan", descId: "Pilihan ceria untuk Sabtu dan Minggu",
     color: "#EC4899",
     score: (s, ctx) => ctx.isWeekend ? scoreWeekend(s, ctx) + (s.stars ?? 0) * 0.2 : -1,
     minScore: 0.8, maxTracks: 35,
   },
   {
     id: "discovery", name: "Discover", desc: "Unrated tracks to explore",
+    nameId: "Jelajahi", descId: "Lagu yang belum diberi rating",
     color: "#10B981",
     score: (s) => (!s.stars || s.stars === 0) ? 1 : -1,
     minScore: 0.9, maxTracks: 20,
   },
 ];
+
+export const moodName = (m: MoodCategory, lang: Lang = getLang()) => (lang === "id" && m.nameId) || m.name;
+export const moodDesc = (m: MoodCategory, lang: Lang = getLang()) => (lang === "id" && m.descId) || m.desc;
 
 export function generateMoodPlaylist(
   mood: MoodCategory,
@@ -327,11 +348,16 @@ export function buildListeningInsights(
   const byId = new Map(songs.map(s => [s.id, s]));
   const hour = new Date().getHours();
 
+  // Tag kosong/"Unknown" tidak dihitung, supaya kartu tidak menampilkan "Unknown".
+  const isKnown = (v: string | null | undefined) =>
+    !!v && !/^unknown( artist| album)?$/i.test(v.trim());
+
   const hourPlays = history.filter(h => parsePlayedAt(h.played_at).getHours() === hour);
   const genreCount = new Map<string, number>();
   for (const h of hourPlays) {
-    const g = byId.get(h.song_id)?.genre ?? "Unknown";
-    genreCount.set(g, (genreCount.get(g) ?? 0) + 1);
+    const g = byId.get(h.song_id)?.genre;
+    if (!isKnown(g)) continue;
+    genreCount.set(g!, (genreCount.get(g!) ?? 0) + 1);
   }
   const topGenreAtHour = [...genreCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
 
@@ -339,8 +365,9 @@ export function buildListeningInsights(
   const weekPlays = history.filter(h => parsePlayedAt(h.played_at).getTime() >= weekAgo);
   const artistCount = new Map<string, number>();
   for (const h of weekPlays) {
-    const a = byId.get(h.song_id)?.artist ?? "Unknown";
-    artistCount.set(a, (artistCount.get(a) ?? 0) + 1);
+    const a = byId.get(h.song_id)?.artist;
+    if (!isKnown(a)) continue;
+    artistCount.set(a!, (artistCount.get(a!) ?? 0) + 1);
   }
   const topArtistWeek = [...artistCount.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "—";
 

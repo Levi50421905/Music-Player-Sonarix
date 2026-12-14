@@ -15,48 +15,70 @@ import CoverArt from "../CoverArt";
 import SongContextMenu, { ConfirmDeleteModal, BulkActionBar } from "../SongContextMenu";
 import TagEditorModal from "../Library/TagEditorModal";
 import { toastInfo, toastSuccess } from "../Notification/ToastSystem";
+import PlayActions from "../PlayActions";
+import { SearchField, EmptyState, BackLink, PageIcons } from "../ui/Page";
+import EditableCover from "../ui/EditableCover";
+import { useCustomCover, setCustomCover, albumCoverKey } from "../../lib/customCovers";
 
 interface Props {
-  onPlay: (songs: Song[], startIndex?: number) => void;
+  onPlay: (songs: Song[], startIndex?: number, contextName?: string) => void;
   resetKey?: number;
 }
 
 const CHUNK_SIZE = 40;
 
-function SearchBar({ value, onChange, placeholder }: {
-  value: string; onChange: (v: string) => void; placeholder: string;
-}) {
+const byTrack = (a: Song, b: Song) => {
+  const ta = (a as any).track; const tb = (b as any).track;
+  if (ta != null && tb != null) return Number(ta) - Number(tb);
+  if (ta != null) return -1; if (tb != null) return 1;
+  return (a.title ?? "").localeCompare(b.title ?? "");
+};
+
+/** Urutan grid disimpan supaya tetap sama saat halaman dibuka lagi. */
+function useStoredSort<T extends string>(key: string, fallback: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => (localStorage.getItem(key) as T) || fallback);
+  return [v, (next: T) => { setV(next); try { localStorage.setItem(key, next); } catch {} }];
+}
+
+function SortControl<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: [T, string][] }) {
   return (
-    <div style={{ position: "relative", marginBottom: 16 }}>
-      <span style={{
-        position: "absolute", left: 9, top: "50%", transform: "translateY(-50%)",
-        color: "var(--text-faint)", fontSize: 13, pointerEvents: "none",
-      }}>
-        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="7" cy="7" r="5"/><line x1="10.5" y1="10.5" x2="14" y2="14"/></svg>
-      </span>
-      <input
-        value={value}
-        onChange={e => onChange(e.target.value)}
-        placeholder={placeholder}
-        style={{
-          width: "100%", padding: "8px 30px 8px 30px",
-          background: "var(--bg-overlay)", border: "1px solid var(--border)",
-          borderRadius: "var(--radius-md, 8px)", color: "var(--text-primary)",
-          fontSize: 13, fontFamily: "inherit", outline: "none", boxSizing: "border-box",
-        }}
-        onFocus={e => e.currentTarget.style.borderColor = "rgba(124,58,237,0.4)"}
-        onBlur={e => e.currentTarget.style.borderColor = "var(--border)"}
-      />
-      {value && (
-        <button onClick={() => onChange("")} style={{
-          position: "absolute", right: 8, top: "50%", transform: "translateY(-50%)",
-          background: "none", border: "none", cursor: "pointer",
-          color: "var(--text-muted)", fontSize: 14,
-        }}>✕</button>
-      )}
+    <div className="segmented" role="group" aria-label="Urutkan">
+      {options.map(([id, label]) => (
+        <button key={id} aria-pressed={value === id} onClick={() => onChange(id)}>{label}</button>
+      ))}
     </div>
   );
 }
+
+/** Pengganti sampul untuk album/artis yang tidak punya gambar: huruf awal di atas warna lembut. */
+function Monogram({ name, round }: { name: string; round?: boolean }) {
+  let h = 0;
+  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  const hue = h % 360;
+  const letter = Array.from(name.replace(/^[^\p{L}\p{N}]+/u, ""))[0]?.toUpperCase() ?? "♪";
+  return (
+    <div className="monogram" style={{
+      borderRadius: round ? "50%" : 0,
+      background: `linear-gradient(145deg, hsl(${hue} 32% 30%), hsl(${(hue + 40) % 360} 28% 18%))`,
+    }}>
+      <span>{letter}</span>
+    </div>
+  );
+}
+
+const PlayGlyph = () => (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" /></svg>
+);
+
+function TilePlay({ onPlay, label }: { onPlay: () => void; label: string }) {
+  return (
+    <span className="tile-play" role="button" tabIndex={-1} aria-label={label} title={label}
+      onClick={e => { e.stopPropagation(); onPlay(); }}>
+      <PlayGlyph />
+    </span>
+  );
+}
+
 
 function useLazyRender<T>(items: T[], chunkSize = CHUNK_SIZE) {
   const [visibleCount, setVisibleCount] = useState(chunkSize);
@@ -101,28 +123,40 @@ export function AlbumView({ onPlay, resetKey = 0 }: Props) {
   const albums = useMemo(() => {
     const map = new Map<string, {
       name: string; artist: string; songs: Song[];
-      year: number | null; representativeId: number; coverArt: string | null;
+      year: number | null; representativeId: number; coverArt: string | null; hasCover: boolean; added: string;
     }>();
     for (const song of songs) {
       const key = `${song.album}__${song.artist}`;
       if (!map.has(key)) {
         map.set(key, {
-          name: song.album ?? "Unknown Album",
-          artist: song.artist ?? "Unknown Artist",
-          songs: [], year: song.year ?? null,
-          representativeId: song.id, coverArt: song.cover_art ?? null,
+          name: song.album || "Album tanpa nama",
+          artist: song.artist || "Artis tanpa nama",
+          songs: [], year: song.year ?? null, added: song.date_added ?? "",
+          representativeId: song.id, coverArt: song.cover_art ?? null, hasCover: !!song.has_cover,
         });
       }
-      map.get(key)!.songs.push(song);
+      const entry = map.get(key)!;
+      entry.songs.push(song);
+      if ((song.date_added ?? "") > entry.added) entry.added = song.date_added ?? "";
+      if (!entry.year && song.year) entry.year = song.year;
+      // Pakai lagu pertama yang punya sampul sebagai wajah album.
+      if (!entry.hasCover && !entry.coverArt && (song.has_cover || song.cover_art)) {
+        entry.representativeId = song.id; entry.coverArt = song.cover_art ?? null; entry.hasCover = !!song.has_cover;
+      }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [songs]);
 
+  const [sort, setSort] = useStoredSort<"name" | "artist" | "year" | "added">("sonarix.albumSort", "name");
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    if (!q) return albums;
-    return albums.filter(a => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q));
-  }, [albums, search]);
+    const list = q ? albums.filter(a => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)) : [...albums];
+    if (sort === "artist") list.sort((a, b) => a.artist.localeCompare(b.artist) || (a.year ?? 0) - (b.year ?? 0));
+    else if (sort === "year") list.sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
+    else if (sort === "added") list.sort((a, b) => b.added.localeCompare(a.added));
+    return list;
+  }, [albums, search, sort]);
 
   const visible = useLazyRender(filtered);
 
@@ -144,39 +178,32 @@ export function AlbumView({ onPlay, resetKey = 0 }: Props) {
         onBack={() => setSelected(null)}
         onPlay={onPlay}
         onDelete={handleDeleteAlbum}
+        moreFromArtist={albums.filter(a => a.artist === selectedAlbum.artist && a !== selectedAlbum)}
+        onOpenAlbum={a => setSelected(`${a.name}__${a.artist}`)}
       />
     );
   }
 
   return (
-    <div>
-      <div style={{ marginBottom: 12 }}>
-        <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", letterSpacing: "-0.3px", marginBottom: 2 }}>
-          Album
-        </h3>
-        <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          {filtered.length} / {albums.length} album
-          {visible.length < filtered.length && (
-            <span style={{ color: "var(--text-faint)", marginLeft: 8 }}>
-              (memuat {visible.length}…)
-            </span>
-          )}
-        </p>
+    <div className="page">
+
+      <div className="toolbar">
+        <SearchField value={search} onChange={setSearch} placeholder={`Cari ${albums.length} album…`} />
+        <SortControl value={sort} onChange={setSort}
+          options={[["name", "Judul"], ["artist", "Artis"], ["year", "Tahun"], ["added", "Terbaru"]]} />
+        <span className="count-note">{filtered.length === albums.length ? <><strong>{albums.length}</strong> album</> : <><strong>{filtered.length}</strong> dari {albums.length} album</>}</span>
       </div>
 
-      <SearchBar value={search} onChange={setSearch} placeholder={`Cari ${albums.length} album…`} />
-
       {filtered.length === 0 ? (
-        <p style={{ fontSize: 13, color: "var(--text-faint)", textAlign: "center", marginTop: 40 }}>
-          Tidak ada album yang cocok dengan "{search}"
-        </p>
+        <EmptyState icon={PageIcons.search(30)} title="Tidak ada yang cocok">Tidak ada album atau artis yang cocok dengan "{search}".</EmptyState>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(148px, 1fr))", gap: 16 }}>
+        <div className="tile-grid">
           {visible.map(album => (
             <AlbumCard
               key={`${album.name}__${album.artist}`}
               album={album}
               onClick={() => setSelected(`${album.name}__${album.artist}`)}
+              onPlay={() => onPlay([...album.songs].sort(byTrack), 0, album.name)}
             />
           ))}
         </div>
@@ -185,55 +212,38 @@ export function AlbumView({ onPlay, resetKey = 0 }: Props) {
   );
 }
 
-function AlbumCard({ album, onClick }: { album: any; onClick: () => void }) {
-  const [hovered, setHovered] = useState(false);
-
+function AlbumCard({ album, onClick, onPlay }: { album: any; onClick: () => void; onPlay?: () => void }) {
+  const currentId = usePlayerStore(s => s.currentSong?.id);
+  const isCurrent = currentId != null && album.songs.some((x: Song) => x.id === currentId);
+  const custom = useCustomCover("album", albumCoverKey(album.name, album.artist));
   return (
-    <div onClick={onClick} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} style={{ cursor: "pointer" }}>
-      <div style={{
-        position: "relative", borderRadius: "var(--radius-md, 8px)", overflow: "hidden",
-        marginBottom: 8,
-        transform: hovered ? "scale(1.03)" : "scale(1)",
-        transition: "transform 0.18s ease, box-shadow 0.18s",
-        boxShadow: hovered ? "0 8px 20px rgba(0,0,0,0.4)" : "none",
-      }}>
-        <CoverArt id={album.representativeId} coverArt={album.coverArt} size={148}
-          style={{ width: "100%", height: 148, borderRadius: "var(--radius-md, 8px)" }} />
-        {hovered && (
-          <div style={{
-            position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            borderRadius: "var(--radius-md, 8px)",
-          }}>
-            <div style={{
-              width: 38, height: 38, borderRadius: "50%",
-              background: "linear-gradient(135deg, var(--accent, #7C3AED), #EC4899)",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              fontSize: 14, color: "white",
-            }}>▶</div>
-          </div>
-        )}
+    <button className={`tile${isCurrent ? " is-current" : ""}`} onClick={onClick} title={`${album.name} — ${album.artist}`}>
+      <div className="tile-art">
+        {custom
+          ? <img src={custom} alt="" style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block" }} />
+          : !album.coverArt && !album.hasCover
+            ? <Monogram name={album.name} />
+            : <CoverArt id={album.representativeId} coverArt={album.coverArt} hasCover={album.hasCover} size={300}
+                style={{ width: "100%", height: "auto", aspectRatio: "1", display: "block", borderRadius: 0 }} />}
+        {onPlay && <TilePlay onPlay={onPlay} label={`Putar ${album.name}`} />}
       </div>
-      <div style={{ overflow: "hidden" }}>
-        <div style={{ fontWeight: 600, fontSize: 12, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", color: "var(--text-primary)" }}>
-          {album.name}
-        </div>
-        <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 1 }}>{album.artist}</div>
-        <div style={{ fontSize: 10, color: "var(--text-faint)", marginTop: 1 }}>
-          {album.songs.length} lagu{album.year ? ` · ${album.year}` : ""}
-        </div>
-      </div>
-    </div>
+      <span className="tile-title">{album.name}</span>
+      <span className="tile-sub">{album.artist}{album.year ? ` · ${album.year}` : ""}</span>
+    </button>
   );
 }
 
-function AlbumDetail({ album, onBack, onPlay, onDelete }: {
+function AlbumDetail({ album, onBack, onPlay, onDelete, moreFromArtist, onOpenAlbum }: {
   album: any; onBack: () => void;
   onPlay: Props["onPlay"];
   onDelete: (songs: Song[]) => Promise<void>;
+  moreFromArtist: any[];
+  onOpenAlbum: (a: any) => void;
 }) {
   const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   const totalDur = album.songs.reduce((a: number, s: Song) => a + (s.duration || 0), 0);
+  const currentId = usePlayerStore(s => s.currentSong?.id);
+  const customCover = useCustomCover("album", albumCoverKey(album.name, album.artist));
 
   const [deleteStep, setDeleteStep]   = useState<0|1|2>(0);
   const [isDeleting, setIsDeleting]   = useState(false);
@@ -258,13 +268,19 @@ function AlbumDetail({ album, onBack, onPlay, onDelete }: {
   }, [onBack]);
 
   const sortedSongs = useMemo(() => {
-    return [...album.songs].sort((a: Song, b: Song) => {
-      const ta = (a as any).track; const tb = (b as any).track;
-      if (ta != null && tb != null) return Number(ta) - Number(tb);
-      if (ta != null) return -1; if (tb != null) return 1;
-      return (a.title ?? "").localeCompare(b.title ?? "");
-    });
+    return [...album.songs].sort(byTrack);
   }, [album.songs]);
+  const formats = useMemo(() => {
+    const set = new Set(album.songs.map((s: Song) => {
+      const bits = (s as any).bits_per_sample; const rate = (s as any).sample_rate;
+      return [s.format?.toUpperCase(), bits && rate ? `${bits}/${+(rate / 1000).toFixed(1)}` : ""].filter(Boolean).join(" ");
+    }).filter(Boolean));
+    return Array.from(set).slice(0, 2).join(", ");
+  }, [album.songs]);
+  const fmtTotal = (sec: number) => {
+    const m = Math.round(sec / 60);
+    return m >= 60 ? `${Math.floor(m / 60)} jam ${m % 60} menit` : `${m} menit`;
+  };
 
   const selectedSongs = useMemo(() => sortedSongs.filter(s => selected.has(s.id)), [sortedSongs, selected]);
 
@@ -318,14 +334,14 @@ function AlbumDetail({ album, onBack, onPlay, onDelete }: {
   }, []);
 
   return (
-    <div>
+    <div className="page">
       {contextMenu && (
         <SongContextMenu
           x={contextMenu.x} y={contextMenu.y}
           songs={contextMenu.songs}
           playlists={playlists}
           onClose={() => setContextMenu(null)}
-          onPlayNow={ss => { onPlay(sortedSongs, sortedSongs.findIndex(s => s.id === ss[0].id)); }}
+          onPlayNow={ss => { onPlay(sortedSongs, sortedSongs.findIndex(s => s.id === ss[0].id), album.name); }}
           onPlayNext={handlePlayNext}
           onAddToQueue={handleAddToQueue}
           onAddToPlaylist={handleAddToPlaylist}
@@ -350,70 +366,45 @@ function AlbumDetail({ album, onBack, onPlay, onDelete }: {
         />
       )}
 
-      <button onClick={onBack} style={{
-        background: "none", border: "none", cursor: "pointer",
-        color: "var(--text-muted)", fontSize: 13, marginBottom: 16,
-        display: "flex", alignItems: "center", gap: 5, fontFamily: "inherit", padding: 0,
-      }}
-        onMouseEnter={e => e.currentTarget.style.color = "var(--text-primary)"}
-        onMouseLeave={e => e.currentTarget.style.color = "var(--text-muted)"}
-      >
-        ← Kembali ke album
-      </button>
+      <BackLink onClick={onBack}>Semua album</BackLink>
 
-      {/* Album header */}
-      <div style={{ display: "flex", gap: 18, marginBottom: 16 }}>
-        <CoverArt id={album.representativeId} coverArt={album.coverArt} size={110} />
-        <div style={{ flex: 1 }}>
-          <h2 style={{ fontWeight: 700, fontSize: 19, letterSpacing: "-0.4px", color: "var(--text-primary)" }}>
-            {album.name}
-          </h2>
-          <p style={{ color: "var(--text-secondary)", fontSize: 13, marginTop: 4 }}>{album.artist}</p>
-          <p style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 5 }}>
-            {album.songs.length} lagu · {Math.round(totalDur / 60)} menit
-            {album.year ? ` · ${album.year}` : ""}
-          </p>
-          <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
-            <button onClick={() => onPlay(sortedSongs, 0)} style={{
-              padding: "7px 16px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-              background: "linear-gradient(135deg, var(--accent, #7C3AED), #EC4899)",
-              border: "none", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 600,
-            }}>Putar album</button>
-            <button onClick={() => { const s = [...sortedSongs].sort(() => Math.random() - 0.5); onPlay(s, 0); }} style={{
-              padding: "7px 13px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-              background: "var(--accent-dim, rgba(124,58,237,0.15))",
-              border: "1px solid var(--accent-border, rgba(124,58,237,0.4))",
-              color: "var(--accent-light, #a78bfa)", cursor: "pointer", fontFamily: "inherit",
-            }}>Acak</button>
-            <button
+      <div className="detail-hero">
+        <EditableCover
+          label="album"
+          custom={customCover}
+          onSave={img => setCustomCover("album", albumCoverKey(album.name, album.artist), img)}
+        >
+          <div className="detail-art">
+            {!album.coverArt && !album.hasCover ? <Monogram name={album.name} /> : <CoverArt id={album.representativeId} coverArt={album.coverArt} hasCover={album.hasCover} size={168} style={{ borderRadius: 0 }} />}
+          </div>
+        </EditableCover>
+        <div className="detail-text">
+          <span className="detail-kicker">Album{album.year ? ` · ${album.year}` : ""}</span>
+          <h2 className="detail-title">{album.name}</h2>
+          <span className="detail-meta">
+            {album.artist} · {album.songs.length} lagu · {fmtTotal(totalDur)}
+            {formats && <span className="detail-format"> · {formats}</span>}
+          </span>
+          <div className="detail-actions">
+            <PlayActions songs={sortedSongs} contextName={album.name} onPlay={onPlay} />
+            <button className={`btn${selectMode ? " is-primary" : ""}`}
               onClick={() => {
                 if (selectMode) { setSelectMode(false); setSelected(new Set()); }
                 else setSelectMode(true);
               }}
-              style={{
-                padding: "7px 13px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                background: selectMode ? "var(--accent-dim)" : "transparent",
-                border: `1px solid ${selectMode ? "var(--accent-border)" : "var(--border-medium)"}`,
-                color: selectMode ? "var(--accent-light)" : "var(--text-secondary)",
-                cursor: "pointer", fontFamily: "inherit",
-              }}
-            >{selectMode ? "Batal pilih" : "Pilih"}</button>
-            <button onClick={() => setDeleteStep(1)} style={{
-              padding: "7px 13px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-              background: "var(--danger-dim, rgba(239,68,68,0.1))", border: "1px solid rgba(239,68,68,0.3)",
-              color: "#f87171", cursor: "pointer", fontFamily: "inherit",
-            }}>Hapus album</button>
+            >{selectMode ? "Selesai memilih" : "Pilih"}</button>
+            <button className="btn is-ghost is-danger-text" onClick={() => setDeleteStep(1)}>Hapus album</button>
           </div>
         </div>
       </div>
 
       {/* Bulk action bar */}
       {selected.size > 0 && (
-        <div style={{ marginBottom: 10 }}>
+        <div>
           <BulkActionBar
             count={selected.size}
             playlists={playlists}
-            onPlayNow={() => { const ss = selectedSongs; if (ss[0]) onPlay(sortedSongs, sortedSongs.findIndex(s => s.id === ss[0].id)); }}
+            onPlayNow={() => { const ss = selectedSongs; if (ss[0]) onPlay(sortedSongs, sortedSongs.findIndex(s => s.id === ss[0].id), album.name); }}
             onPlayNext={() => handlePlayNext(selectedSongs)}
             onAddToQueue={() => handleAddToQueue(selectedSongs)}
             onAddToPlaylist={pid => handleAddToPlaylist(pid, selectedSongs)}
@@ -423,101 +414,76 @@ function AlbumDetail({ album, onBack, onPlay, onDelete }: {
         </div>
       )}
 
-      {/* Track list */}
+      <div className="track-list">
       {sortedSongs.map((song: Song, i: number) => {
         const isSelected = selected.has(song.id);
+        const selecting = selectMode || selected.size > 0;
         return (
           <div
             key={song.id}
+            className={`track-row${isSelected ? " is-selected" : ""}${song.id === currentId ? " is-current" : ""}`}
             onClick={e => {
-              if (selectMode || selected.size > 0) { toggleSelect(song.id, i, e); return; }
-              onPlay(sortedSongs, i);
+              if (selecting) { toggleSelect(song.id, i, e); return; }
+              onPlay(sortedSongs, i, album.name);
             }}
             onContextMenu={e => {
               const ctxSongs = isSelected && selected.size > 1 ? selectedSongs : [song];
               handleCtxMenu(e, ctxSongs);
             }}
-            style={{
-              display: "flex", alignItems: "center", gap: 11,
-              padding: "8px 8px", borderRadius: "var(--radius-md, 8px)", marginBottom: 2, cursor: "pointer",
-              background: isSelected ? "rgba(124,58,237,0.15)" : "transparent",
-              border: isSelected ? "1px solid rgba(124,58,237,0.3)" : "1px solid transparent",
-              transition: "background 0.1s",
-            }}
-            onMouseEnter={e => { if (!isSelected) e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}
-            onMouseLeave={e => { if (!isSelected) e.currentTarget.style.background = "transparent"; }}
           >
-            <input
-              type="checkbox"
-              checked={isSelected}
-              onChange={e => toggleSelect(song.id, i, e as any)}
-              onClick={e => e.stopPropagation()}
-              style={{
-                accentColor: "var(--accent)", cursor: "pointer", flexShrink: 0,
-                visibility: selectMode || selected.size > 0 ? "visible" : "hidden",
-                width: selectMode || selected.size > 0 ? 16 : 0,
-              }}
-            />
-            <span style={{ width: 22, textAlign: "center", fontSize: 11, color: "var(--text-faint)", fontFamily: "monospace", flexShrink: 0 }}>
-              {(song as any).track ?? i + 1}
-            </span>
-            <div style={{ flex: 1, overflow: "hidden" }}>
-              <span style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>{song.title}</span>
-            </div>
-            {(song.stars ?? 0) > 0 && (
-              <span style={{ fontSize: 10, color: "#F59E0B", flexShrink: 0 }}>{"★".repeat(song.stars ?? 0)}</span>
+            {selecting && (
+              <input type="checkbox" checked={isSelected}
+                onChange={e => toggleSelect(song.id, i, e as any)}
+                onClick={e => e.stopPropagation()}
+                style={{ accentColor: "var(--accent)", cursor: "pointer", flexShrink: 0 }} />
             )}
-            <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace", flexShrink: 0 }}>
-              {fmt(Math.floor(song.duration))}
-            </span>
+            <span className="track-num">{(song as any).track ?? i + 1}</span>
+            <div className="track-text">
+              <span className="track-title">{song.title}</span>
+              {song.artist && song.artist !== album.artist && <span className="track-sub">{song.artist}</span>}
+            </div>
+            {(song.stars ?? 0) > 0 && <span className="home-stars">{"★".repeat(song.stars ?? 0)}</span>}
+            <span className="track-meta">{fmt(Math.floor(song.duration))}</span>
           </div>
         );
       })}
+      </div>
 
-      {/* Album delete confirm (whole album) */}
-      {deleteStep === 1 && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 300, background: "rgba(0,0,0,0.7)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setDeleteStep(0)}>
-          <div style={{
-            background: "var(--bg-overlay)", border: "1px solid var(--border-medium)",
-            borderRadius: "var(--radius-xl, 16px)", padding: "26px 30px", maxWidth: 360, textAlign: "center",
-          }} onClick={e => e.stopPropagation()}>
-            <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: "var(--text-primary)" }}>Hapus album dari library?</h3>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 5, lineHeight: 1.6 }}>
-              <strong style={{ color: "var(--text-primary)" }}>{album.name}</strong> oleh{" "}
-              <strong style={{ color: "var(--text-primary)" }}>{album.artist}</strong>
-            </p>
-            <p style={{ fontSize: 12, color: "var(--warning, #F59E0B)", marginBottom: 20 }}>
-              {album.songs.length} lagu akan dihapus dari library.
-            </p>
-            <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 18 }}>File audio di disk tidak terpengaruh.</p>
-            <div style={{ display: "flex", gap: 9, justifyContent: "center" }}>
-              <button onClick={() => setDeleteStep(0)} style={{ padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13, background: "transparent", border: "1px solid var(--border-medium)", color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>Batal</button>
-              <button onClick={() => setDeleteStep(2)} style={{ padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13, background: "var(--danger-dim, rgba(239,68,68,0.2))", border: "1px solid rgba(239,68,68,0.5)", color: "#f87171", cursor: "pointer", fontFamily: "inherit", fontWeight: 600 }}>Lanjutkan →</button>
-            </div>
+      {moreFromArtist.length > 0 && (
+        <section className="detail-more">
+          <h3 className="section-label">Lainnya dari {album.artist}</h3>
+          <div className="tile-grid is-compact">
+            {moreFromArtist.slice(0, 12).map(a => (
+              <AlbumCard key={`${a.name}__${a.artist}`} album={a} onClick={() => onOpenAlbum(a)}
+                onPlay={() => onPlay([...a.songs].sort(byTrack), 0, a.name)} />
+            ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {deleteStep === 2 && (
-        <div style={{ position: "fixed", inset: 0, zIndex: 301, background: "rgba(0,0,0,0.8)", backdropFilter: "blur(8px)", display: "flex", alignItems: "center", justifyContent: "center" }}
-          onClick={() => setDeleteStep(0)}>
-          <div style={{
-            background: "var(--bg-overlay)", border: "2px solid rgba(239,68,68,0.5)",
-            borderRadius: "var(--radius-xl, 16px)", padding: "26px 30px", maxWidth: 340, textAlign: "center",
-          }} onClick={e => e.stopPropagation()}>
-            <h3 style={{ fontWeight: 700, fontSize: 15, marginBottom: 8, color: "#f87171" }}>Konfirmasi penghapusan</h3>
-            <p style={{ fontSize: 12, color: "var(--text-secondary)", marginBottom: 5 }}>
-              <strong style={{ color: "#f87171" }}>{album.songs.length} lagu</strong> dari{" "}
-              <strong style={{ color: "var(--text-primary)" }}>"{album.name}"</strong> akan dihapus permanen.
-            </p>
-            <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 22 }}>Tindakan ini tidak bisa diurungkan.</p>
-            <div style={{ display: "flex", gap: 9, justifyContent: "center" }}>
-              <button onClick={() => setDeleteStep(0)} style={{ padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13, background: "transparent", border: "1px solid var(--border-medium)", color: "var(--text-secondary)", cursor: "pointer", fontFamily: "inherit" }}>Batal</button>
-              <button onClick={async () => { setIsDeleting(true); try { await onDelete(album.songs); } finally { setIsDeleting(false); setDeleteStep(0); } }}
-                disabled={isDeleting} style={{ padding: "7px 20px", borderRadius: "var(--radius-md, 8px)", fontSize: 13, background: "#EF4444", border: "1px solid #EF4444", color: "white", cursor: isDeleting ? "wait" : "pointer", fontFamily: "inherit", fontWeight: 700, opacity: isDeleting ? 0.6 : 1 }}>
-                {isDeleting ? "Menghapus…" : "Hapus sekarang"}
-              </button>
+      {/* Album delete confirm (whole album) */}
+      {deleteStep > 0 && (
+        <div className="modal-backdrop" style={{ zIndex: 300 }} onClick={() => !isDeleting && setDeleteStep(0)}>
+          <div className="modal" role="alertdialog" aria-modal="true" style={{ width: "min(420px, 100%)" }} onClick={e => e.stopPropagation()}>
+            <div className="modal-head">
+              <div className="modal-title">{deleteStep === 1 ? "Hapus album dari pustaka?" : "Yakin hapus permanen?"}</div>
+            </div>
+            <div className="modal-body" style={{ fontSize: 14, color: "var(--text-secondary)", lineHeight: 1.6 }}>
+              <p><strong style={{ color: "var(--text-primary)" }}>{album.songs.length} lagu</strong> dari <strong style={{ color: "var(--text-primary)" }}>{album.name}</strong> ({album.artist}) akan dihapus dari pustaka.</p>
+              <p style={{ marginTop: 6, fontSize: 13, color: "var(--text-muted)" }}>
+                {deleteStep === 1 ? "File audio di disk tidak ikut terhapus." : "Tindakan ini tidak bisa diurungkan."}
+              </p>
+            </div>
+            <div className="modal-foot">
+              <button className="btn is-ghost" onClick={() => setDeleteStep(0)} disabled={isDeleting}>Batal</button>
+              {deleteStep === 1 ? (
+                <button className="btn is-danger" onClick={() => setDeleteStep(2)}>Lanjutkan</button>
+              ) : (
+                <button className="btn" style={{ background: "var(--danger)", borderColor: "transparent", color: "#fff" }} disabled={isDeleting} autoFocus
+                  onClick={async () => { setIsDeleting(true); try { await onDelete(album.songs); } finally { setIsDeleting(false); setDeleteStep(0); } }}>
+                  {isDeleting ? "Menghapus…" : `Hapus ${album.songs.length} lagu`}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -535,20 +501,28 @@ export function ArtistView({ onPlay, resetKey = 0 }: Props) {
   useEffect(() => { setSelected(null); }, [resetKey]);
 
   const artists = useMemo(() => {
-    const map = new Map<string, { name: string; songs: Song[]; representativeId: number; coverArt: string | null }>();
+    const map = new Map<string, { name: string; songs: Song[]; albums: Set<string>; representativeId: number; coverArt: string | null; hasCover: boolean }>();
     for (const song of songs) {
-      const name = song.artist ?? "Unknown Artist";
-      if (!map.has(name)) map.set(name, { name, songs: [], representativeId: song.id, coverArt: song.cover_art ?? null });
-      map.get(name)!.songs.push(song);
+      const name = song.artist || "Artis tanpa nama";
+      if (!map.has(name)) map.set(name, { name, songs: [], albums: new Set(), representativeId: song.id, coverArt: song.cover_art ?? null, hasCover: !!song.has_cover });
+      const entry = map.get(name)!;
+      entry.songs.push(song);
+      entry.albums.add(song.album || "");
+      if (!entry.hasCover && !entry.coverArt && (song.has_cover || song.cover_art)) {
+        entry.representativeId = song.id; entry.coverArt = song.cover_art ?? null; entry.hasCover = !!song.has_cover;
+      }
     }
     return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
   }, [songs]);
 
+  const [sort, setSort] = useStoredSort<"name" | "songs">("sonarix.artistSort", "name");
+
   const filtered = useMemo(() => {
     const q = search.toLowerCase();
-    if (!q) return artists;
-    return artists.filter(a => a.name.toLowerCase().includes(q));
-  }, [artists, search]);
+    const list = q ? artists.filter(a => a.name.toLowerCase().includes(q)) : [...artists];
+    if (sort === "songs") list.sort((a, b) => b.songs.length - a.songs.length || a.name.localeCompare(b.name));
+    return list;
+  }, [artists, search, sort]);
 
   const visible = useLazyRender(filtered);
   const selectedArtist = selected ? artists.find(a => a.name === selected) : null;
@@ -558,36 +532,46 @@ export function ArtistView({ onPlay, resetKey = 0 }: Props) {
   }
 
   return (
-    <div>
-      <div style={{ marginBottom: 12 }}>
-        <h3 style={{ fontWeight: 700, fontSize: 15, color: "var(--text-primary)", letterSpacing: "-0.3px", marginBottom: 2 }}>
-          Artis
-        </h3>
-        <p style={{ fontSize: 12, color: "var(--text-muted)" }}>
-          {filtered.length} / {artists.length} artis
-        </p>
+    <div className="page">
+
+      <div className="toolbar">
+        <SearchField value={search} onChange={setSearch} placeholder={`Cari ${artists.length} artis…`} />
+        <SortControl value={sort} onChange={setSort} options={[["name", "Nama"], ["songs", "Paling banyak lagu"]]} />
+        <span className="count-note">{filtered.length === artists.length ? <><strong>{artists.length}</strong> artis</> : <><strong>{filtered.length}</strong> dari {artists.length} artis</>}</span>
       </div>
 
-      <SearchBar value={search} onChange={setSearch} placeholder={`Cari ${artists.length} artis…`} />
-
       {filtered.length === 0 ? (
-        <p style={{ fontSize: 13, color: "var(--text-faint)", textAlign: "center", marginTop: 40 }}>
-          Tidak ada artis yang cocok dengan "{search}"
-        </p>
+        <EmptyState icon={PageIcons.search(30)} title="Tidak ada yang cocok">Tidak ada artis yang cocok dengan "{search}".</EmptyState>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(130px, 1fr))", gap: 14 }}>
+        <div className="tile-grid">
           {visible.map(artist => (
-            <div key={artist.name} onClick={() => setSelected(artist.name)} style={{ cursor: "pointer", textAlign: "center" }}>
-              <div style={{ position: "relative", width: 116, height: 116, margin: "0 auto 8px", borderRadius: "50%", overflow: "hidden" }}>
-                <CoverArt id={artist.representativeId} coverArt={artist.coverArt} size={116} style={{ borderRadius: "50%" }} />
-              </div>
-              <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-primary)" }}>{artist.name}</div>
-              <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{artist.songs.length} lagu</div>
-            </div>
+            <ArtistTile key={artist.name} artist={artist} onClick={() => setSelected(artist.name)}
+              onPlay={() => onPlay(artist.songs, 0, artist.name)} />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+function ArtistTile({ artist, onClick, onPlay }: { artist: any; onClick: () => void; onPlay: () => void }) {
+  const custom = useCustomCover("artist", artist.name);
+  return (
+    <button className="tile is-round" onClick={onClick}>
+      <div className="tile-art" style={{ width: "86%" }}>
+        {custom
+          ? <img src={custom} alt="" style={{ width: "100%", aspectRatio: "1", objectFit: "cover", display: "block", borderRadius: "50%" }} />
+          : !artist.coverArt && !artist.hasCover
+            ? <Monogram name={artist.name} round />
+            : <CoverArt id={artist.representativeId} coverArt={artist.coverArt} hasCover={artist.hasCover} size={240}
+                style={{ width: "100%", height: "auto", aspectRatio: "1", display: "block", borderRadius: "50%" }} />}
+        <TilePlay onPlay={onPlay} label={`Putar semua lagu ${artist.name}`} />
+      </div>
+      <span className="tile-title">{artist.name}</span>
+      <span className="tile-sub">
+        {artist.albums.size > 1 && `${artist.albums.size} album · `}{artist.songs.length} lagu
+      </span>
+    </button>
   );
 }
 
@@ -599,6 +583,8 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
   const [editSong, setEditSong]       = useState<Song | null>(null);
   const [playlists, setPlaylists]     = useState<any[]>([]);
   const lastSelIdx = useRef(-1);
+  const currentId = usePlayerStore(s => s.currentSong?.id);
+  const customCover = useCustomCover("artist", artist.name);
 
   useEffect(() => {
     getDb().then(db => getPlaylists(db)).then(setPlaylists).catch(() => {});
@@ -614,22 +600,22 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
 
   const albumMap = new Map<string, Song[]>();
   for (const s of artist.songs) {
-    const key = s.album ?? "Singles";
+    const key = s.album || "Lagu lepas";
     if (!albumMap.has(key)) albumMap.set(key, []);
     albumMap.get(key)!.push(s);
   }
 
-  const sortedAlbums = Array.from(albumMap.entries()).map(([name, sgs]) => ({
-    name,
-    songs: [...sgs].sort((a: Song, b: Song) => {
-      const ta = (a as any).track; const tb = (b as any).track;
-      if (ta != null && tb != null) return Number(ta) - Number(tb);
-      if (ta != null) return -1; if (tb != null) return 1;
-      return (a.title ?? "").localeCompare(b.title ?? "");
-    }),
-  }));
+  const sortedAlbums = Array.from(albumMap.entries()).map(([name, sgs]) => {
+    const songs = [...sgs].sort(byTrack);
+    const cover = songs.find(s => s.cover_art || s.has_cover) ?? songs[0];
+    return { name, songs, cover, year: songs.find(s => s.year)?.year ?? null };
+  }).sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
+  const years = sortedAlbums.map(a => a.year).filter(Boolean) as number[];
+  const span = years.length ? (Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`) : "";
 
   const allSongs = sortedAlbums.flatMap(a => a.songs);
+  // Banyak album berisi 1–2 lagu (single, kompilasi) → satu daftar rata lebih ringkas daripada kepala per album.
+  const grouped = artist.songs.length / Math.max(1, albumMap.size) >= 3;
   const selectedSongs = allSongs.filter(s => selected.has(s.id));
 
   const handleAddToQueue = useCallback((ss: Song[]) => {
@@ -669,14 +655,14 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
   }, []);
 
   return (
-    <div>
+    <div className="page">
       {contextMenu && (
         <SongContextMenu
           x={contextMenu.x} y={contextMenu.y}
           songs={contextMenu.songs}
           playlists={playlists}
           onClose={() => setContextMenu(null)}
-          onPlayNow={ss => { onPlay(allSongs, allSongs.findIndex(s => s.id === ss[0].id)); }}
+          onPlayNow={ss => { onPlay(allSongs, allSongs.findIndex(s => s.id === ss[0].id), artist.name); }}
           onPlayNext={handlePlayNext}
           onAddToQueue={handleAddToQueue}
           onAddToPlaylist={handleAddToPlaylist}
@@ -701,55 +687,42 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
         />
       )}
 
-      <button onClick={onBack} style={{
-        background: "none", border: "none", cursor: "pointer",
-        color: "var(--text-muted)", fontSize: 13, marginBottom: 16,
-        display: "flex", alignItems: "center", gap: 5, fontFamily: "inherit", padding: 0,
-      }}
-        onMouseEnter={e => e.currentTarget.style.color = "var(--text-primary)"}
-        onMouseLeave={e => e.currentTarget.style.color = "var(--text-muted)"}
-      >
-        ← Kembali ke artis
-      </button>
+      <BackLink onClick={onBack}>Semua artis</BackLink>
 
-      <div style={{ display: "flex", gap: 16, marginBottom: 22 }}>
-        <CoverArt id={artist.representativeId} coverArt={artist.coverArt} size={76} style={{ borderRadius: "50%" }} />
-        <div>
-          <h2 style={{ fontWeight: 700, fontSize: 20, letterSpacing: "-0.5px", color: "var(--text-primary)" }}>
-            {artist.name}
-          </h2>
-          <p style={{ color: "var(--text-muted)", fontSize: 12, marginTop: 4 }}>
-            {artist.songs.length} lagu · {albumMap.size} album
-          </p>
-          <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-            <button onClick={() => onPlay(artist.songs, 0)} style={{
-              padding: "6px 14px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-              background: "linear-gradient(135deg, var(--accent, #7C3AED), #EC4899)",
-              border: "none", color: "white", cursor: "pointer", fontFamily: "inherit", fontWeight: 600,
-            }}>Putar semua</button>
-            <button
+      <div className="detail-hero">
+        <EditableCover
+          label="artis"
+          round
+          size={152}
+          custom={customCover}
+          onSave={img => setCustomCover("artist", artist.name, img)}
+        >
+          <div className="detail-art is-round">
+            <CoverArt id={artist.representativeId} coverArt={artist.coverArt} hasCover={artist.hasCover} size={152} style={{ borderRadius: "50%" }} />
+          </div>
+        </EditableCover>
+        <div className="detail-text">
+          <span className="detail-kicker">Artis</span>
+          <h2 className="detail-title">{artist.name}</h2>
+          <span className="detail-meta">{albumMap.size} album · {artist.songs.length} lagu{span && ` · ${span}`}</span>
+          <div className="detail-actions">
+            <PlayActions songs={allSongs} contextName={artist.name} onPlay={onPlay} />
+            <button className={`btn${selectMode ? " is-primary" : ""}`}
               onClick={() => {
                 if (selectMode) { setSelectMode(false); setSelected(new Set()); }
                 else setSelectMode(true);
               }}
-              style={{
-                padding: "6px 14px", borderRadius: "var(--radius-md, 8px)", fontSize: 12,
-                background: selectMode ? "var(--accent-dim)" : "transparent",
-                border: `1px solid ${selectMode ? "var(--accent-border)" : "var(--border-medium)"}`,
-                color: selectMode ? "var(--accent-light)" : "var(--text-secondary)",
-                cursor: "pointer", fontFamily: "inherit",
-              }}
-            >{selectMode ? "Batal pilih" : "Pilih"}</button>
+            >{selectMode ? "Selesai memilih" : "Pilih"}</button>
           </div>
         </div>
       </div>
 
       {selected.size > 0 && (
-        <div style={{ marginBottom: 12 }}>
+        <div>
           <BulkActionBar
             count={selected.size}
             playlists={playlists}
-            onPlayNow={() => { const ss = selectedSongs; if (ss[0]) onPlay(allSongs, allSongs.findIndex(s => s.id === ss[0].id)); }}
+            onPlayNow={() => { const ss = selectedSongs; if (ss[0]) onPlay(allSongs, allSongs.findIndex(s => s.id === ss[0].id), artist.name); }}
             onPlayNext={() => handlePlayNext(selectedSongs)}
             onAddToQueue={() => handleAddToQueue(selectedSongs)}
             onAddToPlaylist={pid => handleAddToPlaylist(pid, selectedSongs)}
@@ -759,17 +732,19 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
         </div>
       )}
 
-      {sortedAlbums.map(({ name: albumName, songs: albumSongs }, albumIdx) => {
+      {sortedAlbums.map(({ name: albumName, songs: albumSongs, cover, year }, albumIdx) => {
         const albumOffset = sortedAlbums.slice(0, albumIdx).reduce((a, b) => a + b.songs.length, 0);
         return (
-          <div key={albumName} style={{ marginBottom: 22 }}>
-            <h4 style={{
-              fontWeight: 600, fontSize: 13, color: "var(--text-muted)",
-              marginBottom: 8, paddingBottom: 6,
-              borderBottom: "1px solid var(--border-subtle)",
-            }}>
-              {albumName}
-            </h4>
+          <div key={albumName} className={grouped ? "track-list artist-album" : "track-list artist-flat"}>
+            {grouped && <div className="artist-album-head">
+              <CoverArt id={cover.id} coverArt={cover.cover_art} hasCover={cover.has_cover} size={44} />
+              <div className="artist-album-text">
+                <span className="artist-album-title">{albumName}</span>
+                <span className="artist-album-sub">{[year, `${albumSongs.length} lagu`].filter(Boolean).join(" · ")}</span>
+              </div>
+              <button className="track-icon-btn" title={`Putar ${albumName}`} aria-label={`Putar ${albumName}`}
+                onClick={() => onPlay(albumSongs, 0, albumName)}><PlayGlyph /></button>
+            </div>}
             {albumSongs.map((song, i) => {
               const globalIdx = albumOffset + i;
               const isSelected = selected.has(song.id);
@@ -788,22 +763,14 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
                         lastSelIdx.current = globalIdx;
                       }
                     } else {
-                      onPlay(albumSongs, i);
+                      onPlay(allSongs, globalIdx, artist.name);
                     }
                   }}
                   onContextMenu={e => {
                     const ctxSongs = isSelected && selected.size > 1 ? selectedSongs : [song];
                     handleCtxMenu(e, ctxSongs);
                   }}
-                  style={{
-                    display: "flex", gap: 11, padding: "7px 7px",
-                    borderRadius: "var(--radius-md, 8px)", cursor: "pointer", alignItems: "center",
-                    background: isSelected ? "rgba(124,58,237,0.15)" : "transparent",
-                    border: isSelected ? "1px solid rgba(124,58,237,0.3)" : "1px solid transparent",
-                    transition: "background 0.1s",
-                  }}
-                  onMouseEnter={e => { if (!isSelected) e.currentTarget.style.background = "rgba(255,255,255,0.04)"; }}
-                  onMouseLeave={e => { if (!isSelected) e.currentTarget.style.background = "transparent"; }}
+                  className={`track-row${isSelected ? " is-selected" : ""}${song.id === currentId ? " is-current" : ""}`}
                 >
                   <input
                     type="checkbox"
@@ -816,15 +783,17 @@ function ArtistDetail({ artist, onBack, onPlay }: { artist: any; onBack: () => v
                     onClick={e => e.stopPropagation()}
                     style={{
                       accentColor: "var(--accent)", cursor: "pointer", flexShrink: 0,
-                      visibility: selectMode || selected.size > 0 ? "visible" : "hidden",
-                      width: selectMode || selected.size > 0 ? 16 : 0,
+                      display: selectMode || selected.size > 0 ? "block" : "none",
                     }}
                   />
-                  <span style={{ width: 18, fontSize: 11, color: "var(--text-faint)", fontFamily: "monospace", flexShrink: 0 }}>
-                    {(song as any).track ?? i + 1}
-                  </span>
-                  <span style={{ flex: 1, fontSize: 13, color: "var(--text-primary)" }}>{song.title}</span>
-                  <span style={{ fontSize: 11, color: "var(--text-muted)", fontFamily: "monospace", flexShrink: 0 }}>
+                  {grouped
+                    ? <span className="track-num">{(song as any).track ?? i + 1}</span>
+                    : <CoverArt id={song.id} coverArt={song.cover_art} hasCover={song.has_cover} size={36} />}
+                  <div className="track-text">
+                    <span className="track-title">{song.title}</span>
+                    {!grouped && <span className="track-sub">{[albumName, year].filter(Boolean).join(" · ")}</span>}
+                  </div>
+                  <span className="track-meta">
                     {Math.floor(song.duration / 60)}:{String(Math.floor(song.duration % 60)).padStart(2, "0")}
                   </span>
                 </div>

@@ -2,7 +2,7 @@
  * EqualizerView.tsx — v2 (Design Fix)
  *
  * PERUBAHAN vs v1:
- *   [FIX] Semua hardcode hex (#0d0d1f, #1a1a2e, #2a2a3e, #3f3f5a, #a78bfa, #7C3AED, dll) → CSS variable
+ *   [FIX] Semua hardcode hex (#0d0d1f, #1a1a2e, #2a2a3e, #3f3f5a, var(--accent-light), #7C3AED, dll) → CSS variable
  *   [FIX] EQCurve SVG hardcode hex → CSS variable
  *   [FIX] Font size dB value: 10px → 11px
  *   [FIX] Frequency label: 9px → 11px
@@ -26,6 +26,17 @@ const EQ_PRESETS: Record<string, number[]> = {
 };
 
 const BAND_LABELS = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"];
+/** Label yang dibaca manusia: "125 Hz", "2 kHz". */
+const bandText = (l: string) => l.endsWith("K") ? [l.slice(0, -1), "kHz"] : [l, "Hz"];
+/** Gambaran singkat tiap wilayah frekuensi, ditampilkan di bawah slider. */
+const REGIONS: [string, number][] = [["Bass", 3], ["Mid", 4], ["Treble", 3]];
+const fmtDb = (g: number) => (g > 0 ? `+${g}` : g < 0 ? `−${-g}` : "0").replace(".", ",");
+
+/** Nama tampilan preset. Kunci tetap bahasa Inggris supaya pengaturan lama tetap terbaca. */
+const PRESET_LABEL: Record<string, string> = {
+  "Flat": "Datar", "Bass Boost": "Bass kuat", "Treble Boost": "Treble kuat", "Vocal": "Vokal",
+  "Electronic": "Elektronik", "Classical": "Klasik",
+};
 
 export default function EqualizerView() {
   const { eqGains, eqPreset, setEqGains, setEqPreset } = useSettingsStore();
@@ -51,240 +62,97 @@ export default function EqualizerView() {
 
   const resetAll = () => applyPreset("Flat");
 
-  /** Warna per-band menggunakan CSS variable agar theme-aware */
-  const barColor = (gain: number): string => {
-    if (gain > 6)  return "var(--success)";
-    if (gain > 0)  return "var(--accent)";
-    if (gain < -6) return "var(--danger)";
-    if (gain < 0)  return "var(--info)";
-    return "var(--text-faint)";
-  };
+  const isFlat = gains.every(g => g === 0);
+  const presetName = eqPreset === "Custom" ? "Kustom" : PRESET_LABEL[eqPreset] ?? eqPreset;
 
   return (
-    <div style={{ padding: "0 4px" }}>
-
-      {/* Header */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
-        <div>
-          <h2 style={{ fontWeight: 700, fontSize: 18, letterSpacing: "-0.4px", color: "var(--text-primary)" }}>
-            Equalizer
-          </h2>
-          <p style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-            Preset aktif: <span style={{ color: "var(--accent-light)" }}>{eqPreset}</span>
-          </p>
+    <div className="page eq-page">
+      <div className="toolbar">
+        <div className="chip-group" role="group" aria-label="Preset equalizer">
+          {Object.keys(EQ_PRESETS).map(name => (
+            <button key={name} className={`chip${eqPreset === name ? " is-on" : ""}`} aria-pressed={eqPreset === name} onClick={() => applyPreset(name)}>
+              {PRESET_LABEL[name] ?? name}
+            </button>
+          ))}
+          {eqPreset === "Custom" && <span className="chip is-on" style={{ cursor: "default" }}>Kustom</span>}
         </div>
-        <button
-          onClick={resetAll}
-          style={{
-            padding: "6px 14px",
-            borderRadius: "var(--radius-md)",
-            fontSize: 12,
-            border: "1px solid var(--border-medium)",
-            background: "transparent",
-            color: "var(--text-secondary)",
-            cursor: "pointer",
-            fontFamily: "inherit",
-            transition: "all 0.15s",
-          }}
-          onMouseEnter={e => { e.currentTarget.style.borderColor = "var(--accent-border)"; e.currentTarget.style.color = "var(--accent-light)"; }}
-          onMouseLeave={e => { e.currentTarget.style.borderColor = "var(--border-medium)"; e.currentTarget.style.color = "var(--text-secondary)"; }}
-        >
-          Reset
-        </button>
+        <span className="toolbar-spacer" />
+        <button className="btn is-sm" onClick={resetAll} disabled={isFlat}>Kembalikan datar</button>
       </div>
 
-      {/* Presets */}
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 28 }}>
-        {Object.keys(EQ_PRESETS).map(name => (
-          <button key={name} onClick={() => applyPreset(name)} style={{
-            padding: "5px 12px",
-            borderRadius: 20,
-            fontSize: 11,
-            cursor: "pointer",
-            border: "1px solid",
-            fontFamily: "inherit",
-            fontWeight: eqPreset === name ? 600 : 400,
-            background: eqPreset === name ? "var(--accent-dim)" : "transparent",
-            borderColor: eqPreset === name ? "var(--accent-border)" : "var(--border-medium)",
-            color: eqPreset === name ? "var(--accent-light)" : "var(--text-muted)",
-            transition: "all 0.15s",
-          }}
-            onMouseEnter={e => { if (eqPreset !== name) { e.currentTarget.style.borderColor = "var(--border-medium)"; e.currentTarget.style.color = "var(--text-secondary)"; } }}
-            onMouseLeave={e => { if (eqPreset !== name) { e.currentTarget.style.borderColor = "var(--border)"; e.currentTarget.style.color = "var(--text-muted)"; } }}
-          >
-            {name}
-          </button>
-        ))}
-        {eqPreset === "Custom" && (
-          <button style={{
-            padding: "5px 12px",
-            borderRadius: 20,
-            fontSize: 11,
-            background: "var(--info-dim, rgba(59,130,246,0.12))",
-            border: "1px solid var(--info)",
-            color: "var(--info)",
-            fontFamily: "inherit",
-          }}>
-            Custom
-          </button>
-        )}
-      </div>
-
-      {/* EQ curve visualization */}
-      <EQCurve gains={gains} />
-
-      {/* Band sliders */}
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(${BAND_LABELS.length}, 1fr)`,
-        gap: 8,
-        marginTop: 24,
-        background: "var(--bg-overlay)",
-        borderRadius: "var(--radius-lg)",
-        padding: "20px 16px",
-        border: "1px solid var(--border)",
-      }}>
-        {BAND_LABELS.map((label, i) => (
-          <div key={label} style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            gap: 8,
-          }}>
-            {/* dB value — font size 11px minimum */}
-            <span style={{
-              fontSize: 11,
-              fontFamily: "'Space Mono', monospace",
-              color: barColor(gains[i]),
-              fontWeight: gains[i] !== 0 ? 700 : 400,
-              minWidth: 32,
-              textAlign: "center",
-            }}>
-              {gains[i] > 0 ? `+${gains[i]}` : gains[i]}
-            </span>
-
-            {/* Vertical slider */}
-            <div style={{ position: "relative", height: 100 }}>
-              {/* Zero line indicator */}
-              <div style={{
-                position: "absolute",
-                left: "50%",
-                top: "50%",
-                transform: "translate(-50%, -50%)",
-                width: 20,
-                height: 1,
-                background: "var(--border-medium)",
-                pointerEvents: "none",
-                zIndex: 1,
-              }} />
+      <div className="eq-panel">
+        <div className="eq-head">
+          <span className="eq-head-title">{presetName}</span>
+          <span className="eq-head-sub">{isFlat ? "Tanpa penyesuaian — suara apa adanya" : "Seret slider untuk menyesuaikan; klik ganda untuk kembali ke 0"}</span>
+        </div>
+        <EQCurve gains={gains} />
+        <div className="eq-bands" style={{ gridTemplateColumns: `repeat(${BAND_LABELS.length}, 1fr)` }}>
+          {BAND_LABELS.map((label, i) => (
+            <div key={label} className="eq-band">
+              <span className={`eq-band-value${gains[i] !== 0 ? " is-set" : ""}`}>{fmtDb(gains[i])}</span>
               <input
-                type="range"
-                min={-12}
-                max={12}
-                step={0.5}
+                type="range" min={-12} max={12} step={0.5}
                 value={gains[i]}
                 onChange={e => handleBandChange(i, parseFloat(e.target.value))}
-                style={{
-                  writingMode: "vertical-lr",
-                  direction: "rtl",
-                  height: 100,
-                  width: 28,
-                  cursor: "pointer",
-                  accentColor: barColor(gains[i]),
-                } as React.CSSProperties}
+                onDoubleClick={() => handleBandChange(i, 0)}
+                aria-label={`${bandText(label).join(" ")}`}
+                title={`${bandText(label).join(" ")}: ${fmtDb(gains[i])} dB`}
+                className="eq-slider"
               />
+              <span className="eq-band-label">{bandText(label)[0]}<small>{bandText(label)[1]}</small></span>
             </div>
-
-            {/* Frequency label — font size 11px minimum */}
-            <span style={{
-              fontSize: 11,
-              color: "var(--text-muted)",
-              fontFamily: "'Space Mono', monospace",
-            }}>
-              {label}
-            </span>
-          </div>
-        ))}
+          ))}
+        </div>
+        <div className="eq-regions" style={{ gridTemplateColumns: REGIONS.map(([, n]) => `${n}fr`).join(" ") }}>
+          {REGIONS.map(([name]) => <span key={name}>{name}</span>)}
+        </div>
       </div>
-
-      {/* Info */}
-      <p style={{ fontSize: 12, color: "var(--text-faint)", marginTop: 12, textAlign: "center" }}>
-        Perubahan langsung terdengar · Range: -12dB sampai +12dB
-      </p>
     </div>
   );
 }
 
-// ── EQ Curve SVG — pakai CSS variable, bukan hardcode hex ─────────────────────
+// ── Kurva EQ: titik sejajar dengan kolom slider di bawahnya ────────────────────
 function EQCurve({ gains }: { gains: number[] }) {
-  const W = 500, H = 80;
+  const W = 1000, H = 150;
   const midY = H / 2;
-
+  const n = gains.length;
   const points = gains.map((g, i) => ({
-    x: i * (W / (gains.length - 1)),
-    y: midY - (g / 12) * (midY - 8),
+    x: (i + 0.5) * (W / n),
+    y: midY - (g / 12) * (midY - 12),
   }));
-
-  let d = `M ${points[0].x} ${points[0].y}`;
+  let d = `M 0 ${points[0].y} L ${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length; i++) {
     const prev = points[i - 1];
     const curr = points[i];
     const cpX = (prev.x + curr.x) / 2;
     d += ` C ${cpX} ${prev.y}, ${cpX} ${curr.y}, ${curr.x} ${curr.y}`;
   }
+  d += ` L ${W} ${points[n - 1].y}`;
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: 80, display: "block" }}>
-      {/* Grid lines dengan CSS variable stroke */}
-      {[-6, 0, 6].map(db => {
-        const y = midY - (db / 12) * (midY - 8);
-        return (
-          <g key={db}>
-            <line x1={0} y1={y} x2={W} y2={y} stroke="var(--border)" strokeWidth={1} />
-            <text
-              x={4} y={y - 2}
-              fill="var(--text-faint)"
-              fontSize={9}
-              fontFamily="'Space Mono', monospace"
-            >
-              {db > 0 ? `+${db}` : db}dB
-            </text>
-          </g>
-        );
-      })}
-
-      {/* Fill area */}
-      <defs>
-        <linearGradient id="eq-curve-grad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.3} />
-          <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.02} />
-        </linearGradient>
-        <clipPath id="eq-above-mid">
-          <rect x={0} y={0} width={W} height={midY} />
-        </clipPath>
-      </defs>
-
-      <path
-        d={`${d} L ${W} ${midY} L 0 ${midY} Z`}
-        fill="url(#eq-curve-grad)"
-        clipPath="url(#eq-above-mid)"
-      />
-
-      {/* Curve line */}
-      <path d={d} fill="none" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" />
-
-      {/* Control points */}
-      {points.map((p, i) => (
-        <circle
-          key={i}
-          cx={p.x}
-          cy={p.y}
-          r={3}
-          fill={gains[i] !== 0 ? "var(--accent-light)" : "var(--bg-subtle)"}
-          stroke="var(--bg-overlay)"
-          strokeWidth={1}
-        />
+    <div className="eq-curve">
+      {[12, 0, -12].map(db => (
+        <span key={db} className="eq-grid-label" style={{ top: `${((midY - (db / 12) * (midY - 12)) / H) * 100}%` }}>
+          {db > 0 ? `+${db} dB` : db === 0 ? "0" : `−${-db} dB`}
+        </span>
       ))}
-    </svg>
+      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden>
+        <defs>
+          <linearGradient id="eq-fill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent-light)" stopOpacity={0.28} />
+            <stop offset="100%" stopColor="var(--accent-light)" stopOpacity={0} />
+          </linearGradient>
+        </defs>
+        {[12, 6, 0, -6, -12].map(db => {
+          const y = midY - (db / 12) * (midY - 12);
+          return <line key={db} x1={0} y1={y} x2={W} y2={y} stroke={db === 0 ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.05)"} strokeWidth={1} vectorEffect="non-scaling-stroke" />;
+        })}
+        <path d={`${d} L ${W} ${midY} L 0 ${midY} Z`} fill="var(--accent-light)" fillOpacity={0.14} />
+        <path d={d} fill="none" stroke="var(--accent-light)" strokeWidth={2.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+      </svg>
+      {points.map((p, i) => (
+        <span key={i} className={`eq-dot${gains[i] !== 0 ? " is-set" : ""}`} style={{ left: `${(p.x / W) * 100}%`, top: `${(p.y / H) * 100}%` }} />
+      ))}
+    </div>
   );
 }

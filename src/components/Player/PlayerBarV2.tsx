@@ -1,12 +1,11 @@
 /**
- * PlayerBarV2.tsx — v8 (Design Fix)
+ * PlayerBarV2.tsx — v9 "Dock"
  *
- * PERUBAHAN vs v7:
- *   [FIX] Unicode ↻ (speed toggle) → SVG icon
- *   [FIX] Unicode 〰 dan ▬ (waveform toggle) → SVG icon
- *   [FIX] Emoji 🔊 (volume mute) sudah SVG sebelumnya — pastikan konsisten
- *   [FIX] SpeedControl dropdown hardcode hex → CSS variable
- *   [FIX] Semua warna sudah pakai CSS variable
+ * Satu baris setinggi 84px di bawah layar:
+ *   [cover + judul]   [transport + seekbar waveform]   [lirik, antrian, lainnya, volume]
+ *
+ * Fitur yang dulu tersebar di baris kecil (kecepatan, A–B loop, gaya waveform,
+ * bookmark, sleep timer) tetap ada; yang jarang dipakai masuk ke menu "Lainnya".
  */
 
 import { useCallback, useRef, useState } from "react";
@@ -15,12 +14,12 @@ import { audioEngine }    from "../../lib/audioEngine";
 import type { PreloadState } from "../../lib/audioEngine";
 import CoverArt           from "../CoverArt";
 import WaveformSeekbar    from "../Waveform/WaveformSeekbar";
-import StarRating         from "../StarRating";
 import type { ShuffleMode, RepeatMode } from "../../store";
 import { SleepTimerBanner, type SleepTimerState } from "./SleepTimer";
 import AudioQualityBadge from "./AudioQualityBadge";
 import { getBookmarksForSong } from "../../lib/bookmarks";
 import BookmarkPopover from "./BookmarkPopover";
+import { useLang } from "../../lib/i18n";
 
 interface Props {
   onPlayPause:    () => void;
@@ -37,808 +36,310 @@ interface Props {
   onSetAbB?: () => void;
   onClearAb?: () => void;
   onOpenFullscreen?: () => void;
+  /** Panel kanan: antrian */
+  queueOpen?: boolean;
+  onToggleQueue?: () => void;
+  /** Tombol sleep timer (dirender oleh App karena state-nya di sana) */
+  sleepSlot?: React.ReactNode;
 }
+
+type SeekMode = "bars" | "mirror" | "line" | "progress";
+const SEEK_MODES: SeekMode[] = ["bars", "mirror", "line", "progress"];
+const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 const fmt = (s: number) => {
   if (!s || !isFinite(s)) return "0:00";
   return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 };
 
-const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+// ─── Ikon ─────────────────────────────────────────────────────────────────────
+const svg = (children: React.ReactNode, size = 18) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{children}</svg>
+);
+const IconPrev   = () => svg(<><polygon points="19 20 9 12 19 4 19 20" fill="currentColor" /><line x1="5" y1="19" x2="5" y2="5" /></>);
+const IconNext   = () => svg(<><polygon points="5 4 15 12 5 20 5 4" fill="currentColor" /><line x1="19" y1="5" x2="19" y2="19" /></>);
+const IconPlay   = () => svg(<polygon points="7 4 20 12 7 20 7 4" fill="currentColor" stroke="none" />, 20);
+const IconPause  = () => svg(<><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none" /><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none" /></>, 20);
+const IconShuffle = () => svg(<><polyline points="16 3 21 3 21 8" /><line x1="4" y1="20" x2="21" y2="3" /><polyline points="21 16 21 21 16 21" /><line x1="15" y1="15" x2="21" y2="21" /><line x1="4" y1="4" x2="9" y2="9" /></>, 16);
+const IconRepeat = () => svg(<><polyline points="17 1 21 5 17 9" /><path d="M3 11V9a4 4 0 0 1 4-4h14" /><polyline points="7 23 3 19 7 15" /><path d="M21 13v2a4 4 0 0 1-4 4H3" /></>, 16);
+const IconLyrics = () => svg(<><path d="M4 6h10M4 11h10M4 16h6" /><circle cx="18" cy="16" r="2.5" /><path d="M20.5 16V5l-3 1" /></>, 17);
+const IconQueue  = () => svg(<><path d="M3 6h13M3 12h13M3 18h8" /><polygon points="17 15 22 18 17 21 17 15" fill="currentColor" /></>, 17);
+const IconMore   = () => svg(<><circle cx="5" cy="12" r="1.3" fill="currentColor" /><circle cx="12" cy="12" r="1.3" fill="currentColor" /><circle cx="19" cy="12" r="1.3" fill="currentColor" /></>, 17);
+const IconExpand = () => svg(<><path d="M8 3H5a2 2 0 0 0-2 2v3" /><path d="M21 8V5a2 2 0 0 0-2-2h-3" /><path d="M3 16v3a2 2 0 0 0 2 2h3" /><path d="M16 21h3a2 2 0 0 0 2-2v-3" /></>, 16);
+const IconBookmark = () => svg(<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />, 16);
+const IconVol = ({ v }: { v: number }) => svg(
+  <>
+    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="currentColor" />
+    {v === 0
+      ? <><line x1="23" y1="9" x2="17" y2="15" /><line x1="17" y1="9" x2="23" y2="15" /></>
+      : v < 50 ? <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+      : <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07" />}
+  </>, 17);
 
-// ─── Speed control ─────────────────────────────────────────────────────────────
-
-function IconSpeedometer() {
-  return (
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 2a10 10 0 0 1 7.38 3.26"/>
-      <path d="M20.97 12.93A10 10 0 0 1 12 22"/>
-      <path d="M3.27 16.96A10 10 0 0 1 12 2"/>
-      <line x1="12" y1="12" x2="15.5" y2="8.5"/>
-      <circle cx="12" cy="12" r="1.5"/>
-    </svg>
-  );
-}
-
-function AbBtn({ label, active, onClick, title }: { label: string; active: boolean; onClick: () => void; title?: string }) {
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      style={{
-        minWidth: 22, height: 22, padding: "0 4px",
-        borderRadius: "var(--radius-sm)",
-        border: `1px solid ${active ? "var(--accent-border)" : "var(--border)"}`,
-        background: active ? "var(--accent-dim)" : "transparent",
-        color: active ? "var(--accent-light)" : "var(--text-faint)",
-        cursor: "pointer", fontSize: 10, fontWeight: 700,
-      }}
-    >
-      {label}
-    </button>
-  );
-}
-
-function SpeedControl({ speed, onChange }: { speed: number; onChange: (s: number) => void }) {
-  const [open, setOpen] = useState(false);
-  const isActive = speed !== 1;
-
-  return (
-    <div style={{ position: "relative" }}>
-      <button
-        onClick={() => setOpen(o => !o)}
-        title={`Playback speed: ${speed}×`}
-        style={{
-          height: 26,
-          padding: "0 8px",
-          borderRadius: "var(--radius-sm)",
-          border: `1px solid ${isActive ? "var(--accent-border)" : "var(--border)"}`,
-          background: isActive ? "var(--accent-dim)" : "transparent",
-          color: isActive ? "var(--accent-light)" : "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 11,
-          fontFamily: "'Space Mono', monospace",
-          fontWeight: isActive ? 700 : 400,
-          display: "flex",
-          alignItems: "center",
-          gap: 4,
-          flexShrink: 0,
-          transition: "all 0.15s",
-        }}
-        onMouseEnter={e => {
-          e.currentTarget.style.color = "var(--text-primary)";
-          e.currentTarget.style.borderColor = "var(--border-medium)";
-        }}
-        onMouseLeave={e => {
-          e.currentTarget.style.color = isActive ? "var(--accent-light)" : "var(--text-muted)";
-          e.currentTarget.style.borderColor = isActive ? "var(--accent-border)" : "var(--border)";
-        }}
-      >
-        <IconSpeedometer />
-        {speed}×
-      </button>
-
-      {open && (
-        <>
-          <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setOpen(false)} />
-          <div style={{
-            position: "absolute",
-            bottom: "calc(100% + 8px)",
-            left: "50%",
-            transform: "translateX(-50%)",
-            zIndex: 100,
-            background: "var(--bg-overlay)",
-            border: "1px solid var(--border-medium)",
-            borderRadius: "var(--radius-lg)",
-            padding: "6px",
-            boxShadow: "var(--shadow-lg)",
-            display: "flex",
-            flexDirection: "column",
-            gap: 2,
-            minWidth: 100,
-          }}>
-            <p style={{
-              fontSize: 9,
-              color: "var(--text-faint)",
-              textTransform: "uppercase",
-              letterSpacing: "0.1em",
-              fontWeight: 700,
-              textAlign: "center",
-              marginBottom: 4,
-              paddingBottom: 6,
-              borderBottom: "1px solid var(--border-subtle)",
-            }}>
-              Speed
-            </p>
-            {SPEED_PRESETS.map(preset => (
-              <button key={preset} onClick={() => { onChange(preset); setOpen(false); }} style={{
-                width: "100%",
-                padding: "6px 10px",
-                borderRadius: "var(--radius-sm)",
-                border: "none",
-                background: speed === preset ? "var(--accent-dim)" : "transparent",
-                color: speed === preset ? "var(--accent-light)" : "var(--text-secondary)",
-                cursor: "pointer",
-                fontSize: 12,
-                fontFamily: "'Space Mono', monospace",
-                fontWeight: speed === preset ? 700 : 400,
-                textAlign: "center",
-                transition: "background 0.1s",
-              }}
-                onMouseEnter={e => { if (speed !== preset) e.currentTarget.style.background = "rgba(255,255,255,0.05)"; }}
-                onMouseLeave={e => { if (speed !== preset) e.currentTarget.style.background = "transparent"; }}
-              >
-                {preset === 1 ? "Normal" : `${preset}×`}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-// ─── SVG Icons ────────────────────────────────────────────────────────────────
-
-function IconPrev() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>;
-}
-function IconNext() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>;
-}
-function IconPlay() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>;
-}
-function IconPause() {
-  return <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>;
-}
-function IconVolumeOff() {
-  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>;
-}
-function IconVolumeMin() {
-  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>;
-}
-function IconVolumeMax() {
-  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>;
-}
-
-// ─── Waveform toggle icons ────────────────────────────────────────────────────
-
-/** Icon untuk mode waveform (gelombang) */
-function IconWaveform() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 12 Q4 4 6 12 Q8 20 10 12 Q12 4 14 12 Q16 20 18 12 Q20 4 22 12"/>
-    </svg>
-  );
-}
-
-/** Icon untuk mode progress bar biasa (garis lurus) */
-function IconProgressBar() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-      <line x1="2" y1="12" x2="22" y2="12"/>
-      <circle cx="9" cy="12" r="2.5" fill="currentColor" stroke="none"/>
-    </svg>
-  );
-}
-
-// ─── Shuffle button ───────────────────────────────────────────────────────────
-function ShuffleBtn({ mode, onClick }: { mode: ShuffleMode; onClick: () => void }) {
-  const isActive = mode !== "off";
-  const modeLabel: Record<ShuffleMode, string> = {
-    off: "Shuffle: Off",
-    all: "Shuffle: All",
-    songs: "Shuffle: Songs",
-    songs_and_categories: "Shuffle: All",
+// ─── Seekbar polos ────────────────────────────────────────────────────────────
+function ProgressLine({ progress, duration }: { progress: number; duration: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hover, setHover] = useState<{ pct: number; label: string } | null>(null);
+  const pctAt = (e: React.MouseEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
   };
-
   return (
-    <button onClick={onClick} title={modeLabel[mode]} style={{
-      width: 40, height: 40, borderRadius: "var(--radius-md)",
-      background: isActive ? "var(--accent-dim)" : "transparent",
-      border: isActive ? "1px solid var(--accent-border)" : "1px solid transparent",
-      color: isActive ? "var(--accent-light)" : "var(--text-muted)",
-      cursor: "pointer",
-      display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 3,
-      transition: "all 0.18s", flexShrink: 0, position: "relative",
-    }}
-      onMouseEnter={e => { e.currentTarget.style.color = "var(--text-primary)"; e.currentTarget.style.transform = "scale(1.08)"; }}
-      onMouseLeave={e => { e.currentTarget.style.color = isActive ? "var(--accent-light)" : "var(--text-muted)"; e.currentTarget.style.transform = "scale(1)"; }}
+    <div
+      ref={ref}
+      onClick={e => audioEngine.seekPercent(pctAt(e) * 100)}
+      onMouseMove={e => { const p = pctAt(e); setHover({ pct: p * 100, label: fmt(p * duration) }); }}
+      onMouseLeave={() => setHover(null)}
+      style={{ height: "100%", cursor: "pointer", position: "relative", display: "flex", alignItems: "center" }}
     >
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={isActive ? 2.5 : 2} strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="16 3 21 3 21 8"/>
-        <line x1="4" y1="20" x2="21" y2="3"/>
-        <polyline points="21 16 21 21 16 21"/>
-        <line x1="15" y1="15" x2="21" y2="21"/>
-        <line x1="4" y1="4" x2="9" y2="9"/>
-      </svg>
-      {isActive && (
-        <span style={{ width: 3, height: 3, borderRadius: "50%", background: "var(--accent-light)" }} />
-      )}
-    </button>
-  );
-}
-
-// ─── Repeat button ────────────────────────────────────────────────────────────
-function RepeatBtn({ mode, onClick }: { mode: RepeatMode; onClick: () => void }) {
-  const vis: "off" | "all" | "one" =
-    mode === "repeat_one" ? "one"
-    : (mode === "repeat_all" || mode === "repeat_category") ? "all" : "off";
-
-  const cfg = {
-    off: { color: "var(--text-muted)", border: "transparent", bg: "transparent", title: "Repeat: Off" },
-    all: { color: "var(--accent-light)", border: "var(--accent-border)", bg: "var(--accent-dim)", title: "Repeat: All" },
-    one: { color: "#EC4899", border: "rgba(236,72,153,0.35)", bg: "rgba(236,72,153,0.12)", title: "Repeat: One" },
-  }[vis];
-
-  return (
-    <button onClick={onClick} title={cfg.title} style={{
-      width: 40, height: 40, borderRadius: "var(--radius-md)",
-      border: `1px solid ${cfg.border}`,
-      background: cfg.bg,
-      color: cfg.color,
-      cursor: "pointer",
-      display: "flex", alignItems: "center", justifyContent: "center",
-      transition: "all 0.18s", flexShrink: 0, position: "relative",
-    }}
-      onMouseEnter={e => { e.currentTarget.style.transform = "scale(1.08)"; }}
-      onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; }}
-    >
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <polyline points="17 1 21 5 17 9"/>
-        <path d="M3 11V9a4 4 0 0 1 4-4h14"/>
-        <polyline points="7 23 3 19 7 15"/>
-        <path d="M21 13v2a4 4 0 0 1-4 4H3"/>
-      </svg>
-      {vis === "one" && (
-        <span style={{
-          position: "absolute", top: -4, right: -4,
-          width: 14, height: 14, borderRadius: "50%",
-          background: "#EC4899", color: "white",
-          fontSize: 8, fontWeight: 700,
-          display: "flex", alignItems: "center", justifyContent: "center",
-          border: "1.5px solid var(--bg-base)",
-        }}>1</span>
-      )}
-    </button>
-  );
-}
-
-// ─── Control button ───────────────────────────────────────────────────────────
-function CtrlBtn({ children, onClick, active = false, title, size = 40 }: {
-  children: React.ReactNode; onClick: () => void;
-  active?: boolean; title?: string; size?: number;
-}) {
-  return (
-    <button onClick={onClick} title={title} style={{
-      width: size, height: size, borderRadius: "var(--radius-md)",
-      background: active ? "var(--accent-dim)" : "transparent",
-      border: active ? "1px solid var(--accent-border)" : "1px solid transparent",
-      color: active ? "var(--accent-light)" : "var(--text-muted)",
-      cursor: "pointer",
-      display: "flex", alignItems: "center", justifyContent: "center",
-      transition: "color 0.15s, background 0.15s, transform 0.1s",
-      flexShrink: 0,
-    }}
-      onMouseEnter={e => { e.currentTarget.style.color = "var(--text-primary)"; e.currentTarget.style.transform = "scale(1.1)"; }}
-      onMouseLeave={e => { e.currentTarget.style.color = active ? "var(--accent-light)" : "var(--text-muted)"; e.currentTarget.style.transform = "scale(1)"; }}
-    >{children}</button>
-  );
-}
-
-// ─── Preload indicator ────────────────────────────────────────────────────────
-function PreloadDot({ state }: { state: PreloadState }) {
-  if (!state) return null;
-  const loading = state === "loading";
-  return (
-    <span title={loading ? "Buffering next track…" : "Next track ready"} style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
-      <span style={{
-        display: "inline-block", width: 7, height: 7, borderRadius: "50%",
-        background: loading ? "var(--warning)" : "var(--success)",
-        animation: loading ? "dot-pulse 1s ease-in-out infinite" : "none",
-      }} />
-    </span>
-  );
-}
-
-// ─── Scrolling title ─────────────────────────────────────────────────────────
-function MarqueeTitle({ text, isPlaying }: { text: string; isPlaying: boolean }) {
-  const THRESHOLD = 26;
-  if (text.length <= THRESHOLD) {
-    return (
-      <div style={{
-        fontWeight: 700, fontSize: 13, lineHeight: 1.2, color: "var(--text-primary)",
-        overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap",
-      }}>
-        {text}
+      <div style={{ position: "absolute", left: 0, right: 0, height: 4, borderRadius: 2, background: "var(--bg-subtle)" }}>
+        <div style={{ position: "absolute", inset: 0, width: `${progress}%`, borderRadius: 2, background: "var(--accent-light)", transition: "width 0.3s linear" }} />
       </div>
-    );
-  }
-  return (
-    <div style={{ overflow: "hidden", position: "relative" }}>
-      <div style={{
-        fontWeight: 700, fontSize: 13, lineHeight: 1.2, color: "var(--text-primary)",
-        whiteSpace: "nowrap", display: "inline-block",
-        animation: "marquee-scroll 12s linear infinite", paddingRight: 32,
-      }}>
-        {text}
-      </div>
+      {hover && (
+        <div style={{
+          position: "absolute", bottom: "calc(100% + 4px)", left: `${hover.pct}%`, transform: "translateX(-50%)",
+          background: "var(--bg-overlay)", border: "1px solid var(--border-medium)", borderRadius: 5,
+          padding: "2px 7px", fontSize: 12, pointerEvents: "none", whiteSpace: "nowrap",
+        }}>{hover.label}</div>
+      )}
     </div>
   );
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
 export default function PlayerBarV2({
-  onPlayPause, onNext, onPrev, onRating, preloadState,
+  onPlayPause, onNext, onPrev, preloadState,
   playbackSpeed = 1, onSpeedChange,
   sleepTimer, onClearSleepTimer,
   abLoop, onSetAbA, onSetAbB, onClearAb,
-  onOpenFullscreen,
+  onOpenFullscreen, queueOpen, onToggleQueue, sleepSlot,
 }: Props) {
   const {
     currentSong, isPlaying, progress, currentTime, duration,
-    volume, unifiedQueue, shuffleMode, repeatMode,
+    volume, shuffleMode, repeatMode,
     setVolume, cycleShuffleMode, cycleRepeatMode,
   } = usePlayerStore();
+  const { waveformDefaultStyle, playerBarCompact, showLyrics, toggleLyrics } = useSettingsStore() as any;
+  const { lang } = useLang();
+  const L = (id: string, en: string) => (lang === "id" ? id : en);
 
-  const { waveformDefaultStyle, playerBarCompact } = useSettingsStore() as any;
-  const [seekMode, setSeekMode] = useState<"bars" | "mirror" | "line" | "progress">(
-    waveformDefaultStyle ?? "bars"
-  );
-  const [hoverTime, setHoverTime]     = useState<string | null>(null);
-  const [hoverPct, setHoverPct]       = useState(0);
-  const [showVolTooltip, setShowVolTooltip] = useState(false);
-  const [showBookmarks, setShowBookmarks] = useState(false);
-  const progressBarRef = useRef<HTMLDivElement>(null);
+  const [seekMode, setSeekMode] = useState<SeekMode>(waveformDefaultStyle ?? "bars");
+  const [menu, setMenu] = useState<null | "more" | "bookmarks">(null);
+  const lastVolume = useRef(volume || 80);
 
-  const handleBarSeek = useCallback((e: React.MouseEvent) => {
-    const bar = progressBarRef.current;
-    if (!bar) return;
-    const rect = bar.getBoundingClientRect();
-    audioEngine.seekPercent(Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * 100);
-  }, []);
-
-  const handleBarHover = useCallback((e: React.MouseEvent) => {
-    const bar = progressBarRef.current;
-    if (!bar || !duration) return;
-    const rect = bar.getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    setHoverPct(pct * 100);
-    setHoverTime(fmt(pct * duration));
-  }, [duration]);
-
-  const handleWaveSeek = useCallback((pct: number) => {
-    audioEngine.seekPercent(pct);
-  }, []);
-
-  const queueCount = Array.isArray(unifiedQueue) ? unifiedQueue.length : 0;
   const ct  = currentTime || audioEngine.currentTime;
   const dur = duration    || audioEngine.duration;
 
   const handleVolumeChange = useCallback((v: number) => {
+    if (v > 0) lastVolume.current = v;
     setVolume(v);
     audioEngine.setVolume(v);
   }, [setVolume]);
 
+  const mode: ShuffleMode = shuffleMode ?? "off";
+  const shuffleOn = mode !== "off";
+  const repeat: RepeatMode = repeatMode ?? "repeat_all";
+  const repeatVis = repeat === "repeat_one" ? "one" : (repeat === "repeat_all" || repeat === "repeat_category") ? "all" : "off";
+  const shuffleLabel: Record<ShuffleMode, string> = {
+    off: L("Acak: mati", "Shuffle: off"),
+    all: L("Acak: semua", "Shuffle: all"),
+    songs: L("Acak: lagu", "Shuffle: songs"),
+    songs_and_categories: L("Acak: semua", "Shuffle: all"),
+  };
+  const repeatLabel = {
+    off: L("Ulang: mati", "Repeat: off"),
+    all: L("Ulang: semua", "Repeat: all"),
+    one: L("Ulang: satu lagu", "Repeat: one"),
+  }[repeatVis];
+  const seekLabel: Record<SeekMode, string> = {
+    bars: L("Batang", "Bars"), mirror: L("Cermin", "Mirror"), line: L("Garis", "Line"), progress: L("Bar polos", "Plain bar"),
+  };
+  const bookmarkCount = currentSong ? getBookmarksForSong(currentSong.id).length : 0;
+  const abActive = abLoop?.a != null || abLoop?.b != null;
+  const moreActive = playbackSpeed !== 1 || abActive;
+  const useWave = !playerBarCompact && seekMode !== "progress" && !!currentSong;
+
   return (
-    <div style={{
-      background: "linear-gradient(to top, var(--bg-base) 0%, var(--bg-surface) 100%)",
-      borderTop: "1px solid var(--border-subtle)",
-      flexShrink: 0,
-      boxShadow: "0 -4px 24px rgba(0,0,0,0.4)",
-    }}>
-
-      {/* ── Seekbar area ── */}
-      {!playerBarCompact && (
-      <div style={{ height: 56, position: "relative" }}>
-        {seekMode !== "progress" && currentSong ? (
-          <WaveformSeekbar
-            filePath={currentSong.path}
-            progress={progress}
-            onSeek={handleWaveSeek}
-            height={56}
-            barCount={200}
-            variant={seekMode}
-          />
-        ) : (
-          <div
-            ref={progressBarRef}
-            onClick={handleBarSeek}
-            onMouseMove={handleBarHover}
-            onMouseLeave={() => setHoverTime(null)}
-            style={{
-              height: "100%",
-              cursor: "pointer",
-              background: "var(--bg-base)",
-              position: "relative",
-              display: "flex",
-              alignItems: "center",
-            }}
-          >
-            <div style={{
-              position: "absolute", left: 0, right: 0, height: 3,
-              background: "var(--bg-muted)", top: "50%",
-              transform: "translateY(-50%)", borderRadius: 2,
-            }}>
-              <div style={{
-                position: "absolute", inset: 0, width: `${progress}%`,
-                background: "linear-gradient(to right, var(--accent), var(--accent-pink))",
-                borderRadius: 2, transition: "width 0.4s linear",
-              }} />
-              {progress > 0 && (
-                <div style={{
-                  position: "absolute", top: "50%", left: `${progress}%`,
-                  transform: "translate(-50%,-50%)",
-                  width: 10, height: 10, borderRadius: "50%",
-                  background: "var(--text-primary)",
-                  boxShadow: "0 0 6px rgba(124,58,237,0.7)",
-                }} />
-              )}
-            </div>
-            {hoverTime && (
-              <div style={{
-                position: "absolute",
-                bottom: "calc(100% + 6px)",
-                left: `${hoverPct}%`,
-                transform: "translateX(-50%)",
-                background: "var(--bg-overlay)",
-                border: "1px solid var(--border-medium)",
-                borderRadius: 5, padding: "3px 8px",
-                fontSize: 12, fontWeight: 600,
-                color: "var(--text-primary)",
-                fontFamily: "'Space Mono', monospace",
-                pointerEvents: "none", whiteSpace: "nowrap",
-              }}>
-                {hoverTime}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-      )}
-
-      {/* ── Controls row ── */}
-      <div style={{ height: 72, display: "flex", alignItems: "center", padding: "0 18px", gap: 0 }}>
-
-        {/* Left: Track info */}
-        <div style={{ display: "flex", alignItems: "center", gap: 11, width: 250, flexShrink: 0, minWidth: 0 }}>
-          {currentSong ? (
-            <>
-              {onOpenFullscreen ? (
-              <button
-                type="button"
-                onClick={onOpenFullscreen}
-                title="Now playing fullscreen (Shift+P)"
-                aria-label="Now playing fullscreen"
-                style={{
-                  position: "relative", flexShrink: 0,
-                  padding: 0, border: "none", background: "none", cursor: "pointer",
-                  borderRadius: 8,
-                }}
-              >
-                <CoverArt id={currentSong.id} coverArt={currentSong.cover_art} hasCover={currentSong.has_cover} size={44} />
-                {isPlaying && (
-                  <>
-                    <div style={{
-                      position: "absolute", inset: -2, borderRadius: 8,
-                      border: "1.5px solid rgba(124,58,237,0.6)",
-                      animation: "ring-pulse 2s ease-in-out infinite",
-                      pointerEvents: "none",
-                    }} />
-                    <div style={{
-                      position: "absolute", inset: -5, borderRadius: 11,
-                      border: "1px solid rgba(124,58,237,0.2)",
-                      animation: "ring-pulse 2s ease-in-out infinite 0.5s",
-                      pointerEvents: "none",
-                    }} />
-                  </>
-                )}
-              </button>
-              ) : (
-              <div style={{ position: "relative", flexShrink: 0 }}>
-                <CoverArt id={currentSong.id} coverArt={currentSong.cover_art} hasCover={currentSong.has_cover} size={44} />
-              </div>
-              )}
-              <div style={{ overflow: "hidden", flex: 1, minWidth: 0 }}>
-                {onOpenFullscreen ? (
-                  <button
-                    type="button"
-                    onClick={onOpenFullscreen}
-                    title="Now playing fullscreen (Shift+P)"
-                    aria-label="Now playing fullscreen"
-                    style={{
-                      display: "block", width: "100%", padding: 0, margin: 0,
-                      border: "none", background: "none", cursor: "pointer", textAlign: "left",
-                    }}
-                  >
-                    <MarqueeTitle text={currentSong.title} isPlaying={isPlaying} />
-                  </button>
-                ) : (
-                  <MarqueeTitle text={currentSong.title} isPlaying={isPlaying} />
-                )}
-                <div style={{
-                  fontSize: 11, color: "var(--text-muted)",
-                  marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis",
-                  display: "flex", alignItems: "center", gap: 6,
-                }}>
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{currentSong.artist}</span>
-                  <AudioQualityBadge song={currentSong} compact />
-                </div>
-                <div onClick={e => e.stopPropagation()} style={{ marginTop: 3 }}>
-                  <StarRating stars={currentSong.stars ?? 0} onChange={s => onRating(currentSong.id, s)} size={10} />
-                </div>
-              </div>
-            </>
-          ) : (
-            <div style={{ color: "var(--text-faint)", fontSize: 12, paddingLeft: 4 }}>
-              No track selected
-            </div>
-          )}
-        </div>
-
-        {/* Center: Controls */}
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 3, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-            <ShuffleBtn mode={shuffleMode ?? "off"} onClick={cycleShuffleMode} />
-            <CtrlBtn onClick={onPrev} title="Previous (Shift+←)"><IconPrev /></CtrlBtn>
-
-            {/* Play button */}
-            <button
-              onClick={onPlayPause}
-              disabled={!currentSong}
-              title="Play/Pause (Space)"
-              style={{
-                width: 50, height: 50, borderRadius: "50%",
-                background: currentSong
-                  ? "linear-gradient(135deg, var(--accent) 0%, var(--accent-pink) 100%)"
-                  : "var(--bg-muted)",
-                border: "none", cursor: currentSong ? "pointer" : "default",
-                color: "white",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                boxShadow: currentSong
-                  ? isPlaying
-                    ? "0 0 0 3px rgba(124,58,237,0.2), 0 0 24px rgba(124,58,237,0.5)"
-                    : "0 0 18px rgba(124,58,237,0.3)"
-                  : "none",
-                transition: "background 0.2s, box-shadow 0.2s, transform 0.1s",
-                flexShrink: 0,
-              }}
-              onMouseEnter={e => { if (currentSong) e.currentTarget.style.transform = "scale(1.06)"; }}
-              onMouseLeave={e => { e.currentTarget.style.transform = "scale(1)"; }}
-            >
-              {isPlaying ? <IconPause /> : <IconPlay />}
+    <footer className="dock">
+      {/* ── Kiri: lagu ── */}
+      <div className="dock-track">
+        {currentSong ? (
+          <>
+            <button className="dock-cover" onClick={onOpenFullscreen} title={L("Layar penuh (Shift+P)", "Fullscreen (Shift+P)")}>
+              <CoverArt id={currentSong.id} coverArt={currentSong.cover_art} hasCover={currentSong.has_cover} size={52} style={{ borderRadius: 6 }} />
             </button>
-
-            <CtrlBtn onClick={onNext} title="Next (Shift+→)"><IconNext /></CtrlBtn>
-            <RepeatBtn mode={repeatMode ?? "repeat_all"} onClick={cycleRepeatMode} />
-          </div>
-
-          {/* Time + extras */}
-          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 11 }}>
-            <span style={{ color: "var(--text-secondary)", fontFamily: "'Space Mono', monospace", minWidth: 32, textAlign: "right" }}>
-              {fmt(ct)}
-            </span>
-            <span style={{ color: "var(--border-medium)" }}>·</span>
-            <span style={{ color: "var(--text-faint)", fontFamily: "'Space Mono', monospace", minWidth: 32 }}>
-              {fmt(dur)}
-            </span>
-            <PreloadDot state={preloadState ?? null} />
-            {sleepTimer && onClearSleepTimer && (
-              <SleepTimerBanner timer={sleepTimer} onClear={onClearSleepTimer} />
-            )}
-            {onSpeedChange && <SpeedControl speed={playbackSpeed} onChange={onSpeedChange} />}
-
-            {onSetAbA && onSetAbB && (
-              <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-                <AbBtn label="A" active={abLoop?.a != null} onClick={onSetAbA} title="Set loop point A" />
-                <AbBtn label="B" active={abLoop?.b != null} onClick={onSetAbB} title="Set loop point B" />
-                {(abLoop?.a != null || abLoop?.b != null) && onClearAb && (
-                  <AbBtn label="×" active={false} onClick={onClearAb} title="Clear A–B loop" />
-                )}
-              </div>
-            )}
-
-            {currentSong && (
-              <div style={{ position: "relative" }}>
-                <button
-                  onClick={() => setShowBookmarks(v => !v)}
-                  title="Bookmark posisi"
-                  style={{
-                    background: showBookmarks ? "var(--accent-dim)" : "transparent",
-                    border: `1px solid ${showBookmarks ? "var(--accent-border)" : "var(--border)"}`,
-                    borderRadius: "var(--radius-sm)",
-                    cursor: "pointer",
-                    color: showBookmarks ? "var(--accent-light)" : "var(--text-faint)",
-                    padding: "2px 6px",
-                    fontSize: 10,
-                  }}
-                >
-                  🔖{getBookmarksForSong(currentSong.id).length > 0 ? ` ${getBookmarksForSong(currentSong.id).length}` : ""}
-                </button>
-                {showBookmarks && (
-                  <BookmarkPopover
-                    songId={currentSong.id}
-                    currentTime={ct}
-                    onClose={() => setShowBookmarks(false)}
+            <div className="dock-meta">
+              <button className="dock-title" onClick={onOpenFullscreen} title={currentSong.title}>{currentSong.title}</button>
+              <div className="dock-sub">
+                <span>{currentSong.artist}</span>
+                <AudioQualityBadge song={currentSong} compact />
+                {preloadState && (
+                  <span
+                    title={preloadState === "loading" ? L("Menyiapkan lagu berikutnya…", "Buffering next track…") : L("Lagu berikutnya siap", "Next track ready")}
+                    style={{ width: 6, height: 6, borderRadius: "50%", flexShrink: 0, background: preloadState === "loading" ? "var(--warning)" : "var(--success)" }}
                   />
                 )}
               </div>
-            )}
+            </div>
+          </>
+        ) : (
+          <span style={{ color: "var(--text-faint)", fontSize: 13 }}>{L("Belum ada lagu", "No track")}</span>
+        )}
+      </div>
 
-            {onOpenFullscreen && currentSong && (
-              <button
-                type="button"
-                onClick={onOpenFullscreen}
-                title="Now playing fullscreen (Shift+P)"
-                aria-label="Now playing fullscreen"
-                style={{
-                  background: "transparent",
-                  border: "1px solid var(--border)",
-                  borderRadius: "var(--radius-sm)",
-                  cursor: "pointer",
-                  color: "var(--text-faint)",
-                  padding: "3px 7px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  transition: "all 0.15s",
-                }}
-                onMouseEnter={e => {
-                  e.currentTarget.style.borderColor = "var(--accent-border)";
-                  e.currentTarget.style.color = "var(--accent-light)";
-                  e.currentTarget.style.background = "var(--accent-dim)";
-                }}
-                onMouseLeave={e => {
-                  e.currentTarget.style.borderColor = "var(--border)";
-                  e.currentTarget.style.color = "var(--text-faint)";
-                  e.currentTarget.style.background = "transparent";
-                }}
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8 3H5a2 2 0 0 0-2 2v3" />
-                  <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
-                  <path d="M3 16v3a2 2 0 0 0 2 2h3" />
-                  <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-                </svg>
-              </button>
-            )}
-
-            {/* Waveform style cycle: bars → mirror → line → progress */}
-            <button
-              onClick={() => {
-                setSeekMode(m => {
-                  const order: ("bars" | "mirror" | "line" | "progress")[] = ["bars", "mirror", "line", "progress"];
-                  return order[(order.indexOf(m) + 1) % order.length];
-                });
-              }}
-              title={
-                seekMode === "bars" ? "Waveform: bars"
-                : seekMode === "mirror" ? "Waveform: mirror"
-                : seekMode === "line" ? "Waveform: line"
-                : "Progress bar"
-              }
-              style={{
-                background: seekMode !== "progress" ? "var(--accent-dim)" : "transparent",
-                border: `1px solid ${seekMode !== "progress" ? "var(--accent-border)" : "var(--border)"}`,
-                borderRadius: "var(--radius-sm)",
-                cursor: "pointer",
-                color: seekMode !== "progress" ? "var(--accent-light)" : "var(--text-faint)",
-                padding: "3px 6px",
-                display: "flex",
-                alignItems: "center",
-                transition: "all 0.15s",
-              }}
-              onMouseEnter={e => { e.currentTarget.style.color = "var(--text-primary)"; }}
-              onMouseLeave={e => { e.currentTarget.style.color = seekMode !== "progress" ? "var(--accent-light)" : "var(--text-faint)"; }}
-            >
-              {seekMode === "progress" ? <IconProgressBar /> : <IconWaveform />}
-            </button>
-          </div>
-        </div>
-
-        {/* Right: Volume */}
-        <div style={{
-          display: "flex", alignItems: "center", gap: 7,
-          width: 210, flexShrink: 0, justifyContent: "flex-end",
-        }}>
-          {queueCount > 0 && (
-            <span style={{
-              fontSize: 11, color: "var(--text-faint)",
-              fontFamily: "monospace", whiteSpace: "nowrap",
-            }}>
-              {queueCount} queued
-            </span>
-          )}
-
-          {/* Mute button */}
-          <button
-            onClick={() => handleVolumeChange(volume === 0 ? 80 : 0)}
-            title={volume === 0 ? "Unmute" : "Mute"}
-            style={{
-              background: volume === 0 ? "var(--danger-dim)" : "transparent",
-              border: volume === 0 ? "1px solid rgba(239,68,68,0.3)" : "none",
-              borderRadius: "var(--radius-sm)",
-              cursor: "pointer",
-              color: volume === 0 ? "var(--danger)" : "var(--text-muted)",
-              padding: 4,
-              display: "flex",
-              alignItems: "center",
-              transition: "color 0.15s",
-            }}
-            onMouseEnter={e => e.currentTarget.style.color = "var(--text-primary)"}
-            onMouseLeave={e => e.currentTarget.style.color = volume === 0 ? "var(--danger)" : "var(--text-muted)"}
-          >
-            {volume === 0 ? <IconVolumeOff /> : volume < 50 ? <IconVolumeMin /> : <IconVolumeMax />}
+      {/* ── Tengah: transport + seek ── */}
+      <div className="dock-center">
+        <div className="dock-transport">
+          <button className={`dock-btn ${shuffleOn ? "is-on" : ""}`} onClick={cycleShuffleMode} title={shuffleLabel[mode]} aria-label={shuffleLabel[mode]} aria-pressed={shuffleOn}>
+            <IconShuffle />
           </button>
-
-          {/* Volume slider with tooltip */}
-          <div
-            style={{ width: 88, flexShrink: 0, position: "relative" }}
-            onMouseEnter={() => setShowVolTooltip(true)}
-            onMouseLeave={() => setShowVolTooltip(false)}
-          >
-            {showVolTooltip && (
-              <div style={{
-                position: "absolute",
-                bottom: "calc(100% + 8px)",
-                left: "50%",
-                transform: "translateX(-50%)",
-                background: "var(--bg-overlay)",
-                border: "1px solid var(--border-medium)",
-                borderRadius: 6,
-                padding: "3px 9px",
-                fontSize: 13,
-                fontWeight: 700,
-                color: "var(--text-primary)",
-                fontFamily: "'Space Mono', monospace",
-                pointerEvents: "none",
-                whiteSpace: "nowrap",
-                zIndex: 100,
-                boxShadow: "var(--shadow-md)",
-              }}>
-                {volume}%
-              </div>
+          <button className="dock-btn" onClick={onPrev} title={L("Sebelumnya", "Previous")} aria-label={L("Sebelumnya", "Previous")}><IconPrev /></button>
+          <button className="dock-play" onClick={onPlayPause} disabled={!currentSong} title={L("Putar/Jeda (Spasi)", "Play/Pause (Space)")} aria-label={isPlaying ? L("Jeda", "Pause") : L("Putar", "Play")}>
+            {isPlaying ? <IconPause /> : <IconPlay />}
+          </button>
+          <button className="dock-btn" onClick={onNext} title={L("Berikutnya", "Next")} aria-label={L("Berikutnya", "Next")}><IconNext /></button>
+          <button className={`dock-btn ${repeatVis !== "off" ? "is-on" : ""}`} onClick={cycleRepeatMode} title={repeatLabel} aria-label={repeatLabel}>
+            <IconRepeat />
+            {repeatVis === "one" && <span className="dock-badge">1</span>}
+          </button>
+        </div>
+        <div className="dock-seek">
+          <span className="dock-time">{fmt(ct)}</span>
+          <div className="dock-wave">
+            {useWave ? (
+              <WaveformSeekbar filePath={currentSong!.path} progress={progress} onSeek={p => audioEngine.seekPercent(p)} height={28} barCount={160} variant={seekMode as any} />
+            ) : (
+              <ProgressLine progress={progress} duration={dur} />
             )}
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={volume}
-              onChange={e => handleVolumeChange(+e.target.value)}
-              style={{ width: "100%", cursor: "pointer", display: "block" }}
-            />
+            {abActive && dur > 0 && (
+              <div style={{
+                position: "absolute", top: 0, bottom: 0, pointerEvents: "none",
+                left: `${((abLoop?.a ?? 0) / dur) * 100}%`,
+                width: `${(((abLoop?.b ?? dur) - (abLoop?.a ?? 0)) / dur) * 100}%`,
+                background: "color-mix(in srgb, var(--accent) 16%, transparent)",
+                borderLeft: "1px solid var(--accent-light)",
+                borderRight: abLoop?.b != null ? "1px solid var(--accent-light)" : "none",
+              }} />
+            )}
           </div>
-
-          <span style={{
-            fontSize: 11,
-            color: "var(--text-secondary)",
-            fontFamily: "'Space Mono', monospace",
-            width: 28,
-            textAlign: "right",
-            flexShrink: 0,
-          }}>
-            {volume}
-          </span>
+          <span className="dock-time is-end">{fmt(dur)}</span>
         </div>
       </div>
 
-      <style>{`
-        @keyframes ring-pulse {
-          0%,100% { opacity:0.3; transform:scale(1); }
-          50% { opacity:0.7; transform:scale(1.03); }
-        }
-        @keyframes dot-pulse {
-          0%,100% { opacity:0.5; transform:scale(0.9); }
-          50% { opacity:1; transform:scale(1.2); }
-        }
-        @keyframes marquee-scroll {
-          0%  { transform:translateX(0); }
-          20% { transform:translateX(0); }
-          80% { transform:translateX(calc(-100% + 160px)); }
-          100%{ transform:translateX(0); }
-        }
-      `}</style>
-    </div>
+      {/* ── Kanan: alat ── */}
+      <div className="dock-right">
+        {sleepTimer && onClearSleepTimer && (
+          <span className="dock-hide-sm"><SleepTimerBanner timer={sleepTimer} onClear={onClearSleepTimer} /></span>
+        )}
+
+        <button className={`dock-btn ${showLyrics ? "is-on" : ""}`} onClick={toggleLyrics} title={L("Lirik", "Lyrics")} aria-label={L("Lirik", "Lyrics")} aria-pressed={!!showLyrics}>
+          <IconLyrics />
+        </button>
+        {onToggleQueue && (
+          <button className={`dock-btn ${queueOpen ? "is-on" : ""}`} onClick={onToggleQueue} title={L("Antrian", "Queue")} aria-label={L("Antrian", "Queue")} aria-pressed={!!queueOpen}>
+            <IconQueue />
+          </button>
+        )}
+
+        {currentSong && (
+          <div style={{ position: "relative" }} className="dock-hide-sm">
+            <button
+              className={`dock-btn ${menu === "bookmarks" ? "is-on" : ""}`}
+              onClick={() => setMenu(m => (m === "bookmarks" ? null : "bookmarks"))}
+              title={L("Bookmark posisi", "Position bookmarks")}
+              aria-label={L("Bookmark posisi", "Position bookmarks")}
+            >
+              <IconBookmark />
+              {bookmarkCount > 0 && <span className="dock-badge">{bookmarkCount}</span>}
+            </button>
+            {menu === "bookmarks" && (
+              <>
+                <div style={{ position: "fixed", inset: 0, zIndex: 99 }} onClick={() => setMenu(null)} />
+                <div style={{ position: "absolute", right: -40, bottom: 4, width: 280, zIndex: 100 }}>
+                  <BookmarkPopover songId={currentSong.id} currentTime={ct} onClose={() => setMenu(null)} />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {sleepSlot}
+
+        <div style={{ position: "relative" }}>
+          <button
+            className={`dock-btn ${menu === "more" || moreActive ? "is-on" : ""}`}
+            onClick={() => setMenu(m => (m === "more" ? null : "more"))}
+            title={L("Lainnya: kecepatan, ulang A–B, tampilan seekbar", "More: speed, A–B loop, seekbar style")}
+            aria-label={L("Lainnya", "More")}
+            aria-expanded={menu === "more"}
+          >
+            <IconMore />
+          </button>
+          {menu === "more" && (
+            <>
+              <div style={{ position: "fixed", inset: 0, zIndex: 299 }} onClick={() => setMenu(null)} />
+              <div className="dock-popover" style={{ width: 244 }}>
+                {onSpeedChange && (
+                  <>
+                    <div className="dock-popover-title">{L("Kecepatan putar", "Playback speed")}</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, padding: "0 6px 8px" }}>
+                      {SPEED_PRESETS.map(s => (
+                        <button key={s} className={`dock-chip ${playbackSpeed === s ? "is-on" : ""}`} style={{ height: 26, padding: "0 8px" }} onClick={() => onSpeedChange(s)}>
+                          {s}×
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+                {onSetAbA && onSetAbB && (
+                  <>
+                    <div className="dock-popover-title">{L("Ulang bagian (A–B)", "Loop a section (A–B)")}</div>
+                    <div style={{ display: "flex", gap: 4, padding: "0 6px 8px" }}>
+                      <button className={`dock-chip ${abLoop?.a != null ? "is-on" : ""}`} onClick={onSetAbA}>A{abLoop?.a != null ? ` ${fmt(abLoop.a)}` : ""}</button>
+                      <button className={`dock-chip ${abLoop?.b != null ? "is-on" : ""}`} onClick={onSetAbB}>B{abLoop?.b != null ? ` ${fmt(abLoop.b)}` : ""}</button>
+                      {abActive && onClearAb && (
+                        <button className="dock-chip" onClick={onClearAb}>{L("Hapus", "Clear")}</button>
+                      )}
+                    </div>
+                  </>
+                )}
+                {!playerBarCompact && (
+                  <>
+                    <div className="dock-popover-title">{L("Tampilan seekbar", "Seekbar style")}</div>
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: 4, padding: "0 6px 6px" }}>
+                      {SEEK_MODES.map(m => (
+                        <button key={m} className={`dock-chip ${seekMode === m ? "is-on" : ""}`} onClick={() => setSeekMode(m)}>{seekLabel[m]}</button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        <button
+          className="dock-btn"
+          onClick={() => handleVolumeChange(volume === 0 ? lastVolume.current : 0)}
+          title={volume === 0 ? L("Bunyikan", "Unmute") : L("Bisukan", "Mute")}
+          aria-label={volume === 0 ? L("Bunyikan", "Unmute") : L("Bisukan", "Mute")}
+          style={volume === 0 ? { color: "var(--danger)" } : undefined}
+        >
+          <IconVol v={volume} />
+        </button>
+        <div className="dock-volume" title={`Volume ${volume}%`}>
+          <input
+            type="range" min={0} max={100} value={volume}
+            onChange={e => handleVolumeChange(+e.target.value)}
+            aria-label="Volume"
+          />
+        </div>
+        {onOpenFullscreen && currentSong && (
+          <button className="dock-btn dock-hide-sm" onClick={onOpenFullscreen} title={L("Layar penuh (Shift+P)", "Fullscreen (Shift+P)")} aria-label={L("Layar penuh", "Fullscreen")}>
+            <IconExpand />
+          </button>
+        )}
+      </div>
+    </footer>
   );
 }

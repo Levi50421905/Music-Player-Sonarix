@@ -10,80 +10,96 @@ import { toastSuccess, toastError, toastInfo } from "../Notification/ToastSystem
 
 function Toggle({ checked, onChange, label, desc }: { checked: boolean; onChange: (v: boolean) => void; label: string; desc?: string }) {
   return (
-    <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer", padding: "8px 0" }}>
-      <input type="checkbox" checked={checked} onChange={e => onChange(e.target.checked)} style={{ marginTop: 3, accentColor: "var(--accent)" }} />
-      <div>
-        <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text-primary)" }}>{label}</div>
-        {desc && <div style={{ fontSize: 11, color: "var(--text-muted)", marginTop: 2 }}>{desc}</div>}
+    <div className="set-row is-inline">
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="set-label">{label}</div>
+        {desc && <div className="set-desc">{desc}</div>}
       </div>
-    </label>
+      <button role="switch" aria-checked={checked} aria-label={label} className="switch" onClick={() => onChange(!checked)} />
+    </div>
   );
 }
 
-function SelectRow({ label, value, options, onChange }: {
-  label: string; value: string;
+function SelectRow({ label, desc, value, options, onChange }: {
+  label: string; desc?: string; value: string;
   options: { value: string; label: string }[];
   onChange: (v: string) => void;
 }) {
   return (
-    <label style={{ display: "block", marginBottom: 12 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>{label}</span>
-      <select value={value} onChange={e => onChange(e.target.value)} style={{
-        width: "100%", padding: "8px 10px", borderRadius: 8, fontSize: 13,
-        background: "var(--bg-overlay)", border: "1px solid var(--border)", color: "var(--text-primary)", fontFamily: "inherit",
-      }}>
+    <div className="set-row is-inline">
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="set-label">{label}</div>
+        {desc && <div className="set-desc">{desc}</div>}
+      </div>
+      <select className="select" value={value} onChange={e => onChange(e.target.value)} aria-label={label}>
         {options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
       </select>
-    </label>
+    </div>
   );
 }
 
-function NumberRow({ label, value, min, max, step, onChange, suffix }: {
-  label: string; value: number; min: number; max: number; step?: number;
-  onChange: (v: number) => void; suffix?: string;
+function NumberRow({ label, desc, value, min, max, step, onChange, suffix, format }: {
+  label: string; desc?: string; value: number; min: number; max: number; step?: number;
+  onChange: (v: number) => void; suffix?: string; format?: (v: number) => string;
 }) {
   return (
-    <label style={{ display: "block", marginBottom: 12 }}>
-      <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-secondary)", display: "block", marginBottom: 4 }}>{label}</span>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <input type="range" min={min} max={max} step={step ?? 1} value={value}
-          onChange={e => onChange(Number(e.target.value))} style={{ flex: 1, accentColor: "var(--accent)" }} />
-        <span style={{ fontSize: 12, color: "var(--text-muted)", minWidth: 48, fontFamily: "monospace" }}>{value}{suffix ?? ""}</span>
+    <div className="set-row is-inline">
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="set-label">{label}</div>
+        {desc && <div className="set-desc">{desc}</div>}
       </div>
-    </label>
+      <div className="set-slider" style={{ width: 280 }}>
+        <input type="range" min={min} max={max} step={step ?? 1} value={value} aria-label={label}
+          onChange={e => onChange(Number(e.target.value))} />
+        <span className="set-value">{format ? format(value) : `${value}${suffix ?? ""}`}</span>
+      </div>
+    </div>
   );
 }
+
+const T = (lang: "id" | "en", id: string, en: string) => (lang === "id" ? id : en);
 
 export function ExtendedPlaybackSettings({ lang }: { lang: "id" | "en" }) {
   const s = useSettingsStore() as any;
   return (
     <div>
-      <SelectRow label={lang === "id" ? "Sumber Radio" : "Radio source"} value={s.radioSource ?? "smart_mood"} onChange={s.setRadioSource}
+      <SelectRow label={T(lang, "Sumber radio", "Radio source")}
+        desc={T(lang, "Dari mana lagu diambil saat radio diputar", "Where radio picks its songs from")}
+        value={s.radioSource ?? "smart_mood"} onChange={s.setRadioSource}
         options={[
-          { value: "smart_mood", label: "Smart Mood" },
-          { value: "smart", label: "Smart shuffle" },
-          { value: "library", label: lang === "id" ? "Seluruh library" : "Full library" },
+          { value: "smart_mood", label: T(lang, "Sesuai suasana", "Smart mood") },
+          { value: "smart", label: T(lang, "Acak cerdas", "Smart shuffle") },
+          { value: "library", label: T(lang, "Seluruh pustaka", "Full library") },
           { value: "same_genre", label: lang === "id" ? "Genre sama" : "Same genre" },
           { value: "same_artist", label: lang === "id" ? "Artis sama" : "Same artist" },
         ]}
       />
       <Toggle checked={!!s.radioSmartEnabled} onChange={s.setRadioSmartEnabled}
-        label="Smart Radio" desc={lang === "id" ? "Acak berdasarkan mood & history, bukan random murni" : "Shuffle by mood & history"} />
-      <SelectRow label={lang === "id" ? "Resume saat buka app" : "Resume on startup"} value={s.resumeBehavior ?? "paused"} onChange={s.setResumeBehavior}
+        label={T(lang, "Radio cerdas", "Smart radio")}
+        desc={T(lang, "Pilih lagu berikutnya dari suasana dan riwayat dengar, bukan acak murni", "Pick next songs from mood and listening history")} />
+      <SelectRow label={T(lang, "Saat aplikasi dibuka", "On startup")}
+        desc={T(lang, "Lagu terakhir selalu dimuat di posisi terakhir", "The last song is always restored at its last position")}
+        value={s.resumeBehavior ?? "paused"} onChange={s.setResumeBehavior}
         options={[
-          { value: "paused", label: lang === "id" ? "Pause (posisi tersimpan)" : "Paused (position saved)" },
-          { value: "auto_play", label: lang === "id" ? "Auto-play lanjut" : "Auto-play resume" },
+          { value: "paused", label: T(lang, "Tunggu sampai diputar", "Stay paused") },
+          { value: "auto_play", label: T(lang, "Langsung lanjut memutar", "Resume playing") },
         ]}
       />
-      <NumberRow label={lang === "id" ? "Kecepatan default" : "Default speed"} value={s.defaultPlaybackSpeed ?? 1} min={0.5} max={2} step={0.1}
-        onChange={s.setDefaultPlaybackSpeed} suffix="×" />
-      <NumberRow label={lang === "id" ? "Scrobble threshold" : "Scrobble threshold"} value={s.scrobbleThresholdSec ?? 30} min={10} max={120} step={5}
-        onChange={s.setScrobbleThresholdSec} suffix="s" />
-      <NumberRow label={lang === "id" ? "Preload depth" : "Preload depth"} value={s.preloadDepth ?? 3} min={0} max={10}
+      <NumberRow label={T(lang, "Kecepatan putar", "Playback speed")} value={s.defaultPlaybackSpeed ?? 1} min={0.5} max={2} step={0.1}
+        onChange={s.setDefaultPlaybackSpeed} format={v => `${v.toFixed(1).replace(".", lang === "id" ? "," : ".")}×`} />
+      <NumberRow label={T(lang, "Batas scrobble", "Scrobble threshold")}
+        desc={T(lang, "Lagu dikirim ke Last.fm setelah diputar selama ini", "Send to Last.fm after this many seconds")}
+        value={s.scrobbleThresholdSec ?? 30} min={10} max={120} step={5}
+        onChange={s.setScrobbleThresholdSec} format={v => `${v} ${T(lang, "detik", "s")}`} />
+      <NumberRow label={T(lang, "Lagu yang disiapkan", "Preloaded songs")}
+        desc={T(lang, "Berapa lagu berikutnya dimuat lebih dulu supaya pergantian lagu cepat", "How many upcoming songs are loaded ahead")}
+        value={s.preloadDepth ?? 3} min={0} max={10}
         onChange={s.setPreloadDepth} />
-      <Toggle checked={!!s.skipSilence} onChange={s.setSkipSilence} label="Skip silence" desc={lang === "id" ? "Lewati intro/outro sunyi (experimental)" : "Skip silent intro/outro (experimental)"} />
+      <Toggle checked={!!s.skipSilence} onChange={s.setSkipSilence} label={T(lang, "Lewati bagian sunyi", "Skip silence")}
+        desc={T(lang, "Lompati hening di awal dan akhir lagu (masih uji coba)", "Skip silent intros and outros (experimental)")} />
       <Toggle checked={!!s.eqPresetPerMood} onChange={s.setEqPresetPerMood}
-        label={lang === "id" ? "EQ preset per mood" : "EQ preset per mood"} desc={lang === "id" ? "Auto-apply EQ saat buka tab Cerdas" : "Auto EQ when opening Smart tab"} />
+        label={T(lang, "Equalizer ikut suasana", "EQ follows mood")}
+        desc={T(lang, "Ganti preset equalizer sesuai jam saat halaman Cerdas dibuka", "Switch EQ preset by time of day when Smart is open")} />
     </div>
   );
 }
@@ -96,32 +112,39 @@ export function ExtendedLibrarySettings({ lang }: { lang: "id" | "en" }) {
   const scanDupes = () => {
     const d = findDuplicates(songs);
     setDupes(d);
-    toastInfo(`${d.length} grup duplikat ditemukan`);
+    toastInfo(d.length ? `${d.length} kelompok lagu ganda ditemukan` : "Tidak ada lagu ganda");
   };
 
   return (
     <div>
-      <SelectRow label={lang === "id" ? "Penanganan duplikat" : "Duplicate handling"} value={s.duplicateHandling ?? "mark"} onChange={s.setDuplicateHandling}
+      <SelectRow label={T(lang, "Lagu ganda", "Duplicates")}
+        desc={T(lang, "Apa yang dilakukan saat pemindaian menemukan lagu yang sama", "What to do when a scan finds the same song twice")}
+        value={s.duplicateHandling ?? "mark"} onChange={s.setDuplicateHandling}
         options={[
-          { value: "mark", label: lang === "id" ? "Tandai saja" : "Mark only" },
-          { value: "skip", label: lang === "id" ? "Skip saat scan" : "Skip on scan" },
-          { value: "allow", label: lang === "id" ? "Izinkan semua" : "Allow all" },
+          { value: "mark", label: T(lang, "Tandai saja", "Mark only") },
+          { value: "skip", label: T(lang, "Lewati saat memindai", "Skip on scan") },
+          { value: "allow", label: T(lang, "Simpan semuanya", "Keep all") },
         ]}
       />
-      <Toggle checked={!!s.scanFollowSymlinks} onChange={s.setScanFollowSymlinks} label="Follow symlinks" />
+      <Toggle checked={!!s.scanFollowSymlinks} onChange={s.setScanFollowSymlinks}
+        label={T(lang, "Ikuti pintasan folder", "Follow symlinks")}
+        desc={T(lang, "Pindai juga folder yang ditautkan lewat symlink", "Also scan folders linked by symlinks")} />
       <Toggle checked={!!s.autoUnblockFiles} onChange={s.setAutoUnblockFiles}
-        label={lang === "id" ? "Auto-unblock file Windows" : "Auto-unblock Windows files"} />
-      <button onClick={scanDupes} style={{
-        marginTop: 8, padding: "8px 14px", borderRadius: 8, fontSize: 12, cursor: "pointer",
-        background: "var(--accent-dim)", border: "1px solid var(--accent-border)", color: "var(--accent-light)", fontFamily: "inherit",
-      }}>{lang === "id" ? "Scan duplikat" : "Scan duplicates"}</button>
+        label={T(lang, "Buka blokir file unduhan", "Auto-unblock downloaded files")}
+        desc={T(lang, "Hapus tanda \"diunduh dari internet\" Windows supaya file bisa diputar", "Remove Windows' downloaded-file mark so files can play")} />
+      <div className="set-row is-inline">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="set-label">{T(lang, "Cari lagu ganda", "Find duplicates")}</div>
+          <div className="set-desc">{T(lang, "Periksa pustaka untuk lagu dengan judul dan artis yang sama", "Look for songs with the same title and artist")}</div>
+        </div>
+        <button className="btn is-sm" onClick={scanDupes}>{T(lang, "Periksa sekarang", "Check now")}</button>
+      </div>
       {dupes && dupes.length > 0 && (
-        <div style={{ marginTop: 10, maxHeight: 160, overflowY: "auto", fontSize: 11, color: "var(--text-muted)" }}>
+        <div className="set-dupes">
           {dupes.slice(0, 8).map(g => (
-            <div key={g.key} style={{ padding: "4px 0", borderBottom: "1px solid var(--border-subtle)" }}>
-              {g.songs.length}× {g.songs[0]?.title} — {g.songs[0]?.artist}
-            </div>
+            <div key={g.key}><strong>{g.songs.length}×</strong> {g.songs[0]?.title} · {g.songs[0]?.artist}</div>
           ))}
+          {dupes.length > 8 && <div>{T(lang, `dan ${dupes.length - 8} lainnya`, `and ${dupes.length - 8} more`)}</div>}
         </div>
       )}
     </div>
@@ -130,22 +153,39 @@ export function ExtendedLibrarySettings({ lang }: { lang: "id" | "en" }) {
 
 export function ExtendedAppearanceSettings({ lang }: { lang: "id" | "en" }) {
   const s = useSettingsStore() as any;
-  const tabOptions = ["equalizer", "folders", "smart", "playlists"];
+  const tabOptions: [string, string, string][] = [
+    ["folders", "Folder", "Folders"], ["playlists", "Playlist", "Playlists"],
+    ["smart", "Cerdas", "Smart"], ["equalizer", "Equalizer", "Equalizer"],
+  ];
+  const hidden: string[] = s.hiddenTabs ?? [];
   return (
     <div>
-      <SelectRow label={lang === "id" ? "Waveform default" : "Default waveform"} value={s.waveformDefaultStyle ?? "bars"} onChange={s.setWaveformDefaultStyle}
+      <SelectRow label={T(lang, "Gaya bilah posisi lagu", "Seek bar style")}
+        desc={T(lang, "Tampilan gelombang suara di bilah pemutar", "How the waveform looks in the player bar")}
+        value={s.waveformDefaultStyle ?? "bars"} onChange={s.setWaveformDefaultStyle}
         options={[
-          { value: "bars", label: "Bars" }, { value: "mirror", label: "Mirror" },
-          { value: "line", label: "Line" }, { value: "progress", label: "Progress bar" },
+          { value: "bars", label: T(lang, "Batang", "Bars") }, { value: "mirror", label: T(lang, "Cermin", "Mirror") },
+          { value: "line", label: T(lang, "Garis", "Line") }, { value: "progress", label: T(lang, "Bilah polos", "Plain bar") },
         ]}
       />
-      <Toggle checked={!!s.playerBarCompact} onChange={s.setPlayerBarCompact} label={lang === "id" ? "Player bar compact" : "Compact player bar"} />
+      <Toggle checked={!!s.playerBarCompact} onChange={s.setPlayerBarCompact}
+        label={T(lang, "Bilah pemutar ringkas", "Compact player bar")}
+        desc={T(lang, "Bilah pemutar di bawah dibuat lebih pendek", "A shorter player bar at the bottom")} />
       <Toggle checked={!!s.dynamicThemeFromCover} onChange={s.setDynamicThemeFromCover}
-        label={lang === "id" ? "Tema dinamis dari cover" : "Dynamic theme from cover art"} />
-      <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 6 }}>{lang === "id" ? "Sembunyikan tab:" : "Hide tabs:"}</p>
-      {tabOptions.map(tab => (
-        <Toggle key={tab} checked={(s.hiddenTabs ?? []).includes(tab)} onChange={() => s.toggleHiddenTab(tab)} label={tab} />
-      ))}
+        label={T(lang, "Warna ikut sampul", "Colors from cover art")}
+        desc={T(lang, "Warna aksen berubah mengikuti sampul lagu yang diputar", "Accent color follows the playing song's artwork")} />
+      <div className="set-row">
+        <div className="set-label">{T(lang, "Menu yang ditampilkan", "Visible menu items")}</div>
+        <div className="set-desc">{T(lang, "Matikan menu yang tidak kamu pakai supaya sidebar lebih ringkas", "Turn off menu items you don't use")}</div>
+        <div className="set-checks">
+          {tabOptions.map(([tab, id, en]) => (
+            <label key={tab} className="set-check">
+              <input type="checkbox" checked={!hidden.includes(tab)} onChange={() => s.toggleHiddenTab(tab)} />
+              {T(lang, id, en)}
+            </label>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -154,9 +194,14 @@ export function ExtendedLyricsSettings({ lang }: { lang: "id" | "en" }) {
   const s = useSettingsStore() as any;
   return (
     <div>
-      <NumberRow label={lang === "id" ? "Ukuran font lirik" : "Lyrics font size"} value={s.lyricsFontSize ?? 14} min={10} max={24} onChange={s.setLyricsFontSize} suffix="px" />
-      <NumberRow label={lang === "id" ? "Offset lirik" : "Lyrics offset"} value={s.lyricsOffsetMs ?? 0} min={-3000} max={3000} step={100} onChange={s.setLyricsOffsetMs} suffix="ms" />
-      <Toggle checked={!!s.lyricsOfflineCache} onChange={s.setLyricsOfflineCache} label={lang === "id" ? "Cache lirik offline" : "Offline lyrics cache"} />
+      <NumberRow label={T(lang, "Ukuran teks lirik", "Lyrics text size")} value={s.lyricsFontSize ?? 14} min={10} max={24} onChange={s.setLyricsFontSize} suffix=" px" />
+      <NumberRow label={T(lang, "Geser waktu lirik", "Lyrics offset")}
+        desc={T(lang, "Majukan atau mundurkan lirik kalau tidak pas dengan lagunya", "Shift lyrics earlier or later if they drift")}
+        value={s.lyricsOffsetMs ?? 0} min={-3000} max={3000} step={100} onChange={s.setLyricsOffsetMs}
+        format={v => v === 0 ? "0" : `${v > 0 ? "+" : "−"}${(Math.abs(v) / 1000).toFixed(1).replace(".", lang === "id" ? "," : ".")} ${T(lang, "dtk", "s")}`} />
+      <Toggle checked={!!s.lyricsOfflineCache} onChange={s.setLyricsOfflineCache}
+        label={T(lang, "Simpan lirik online", "Keep online lyrics")}
+        desc={T(lang, "Lirik yang diambil dari internet disimpan supaya tetap ada saat offline", "Save fetched lyrics for offline use")} />
     </div>
   );
 }
@@ -165,13 +210,16 @@ export function ExtendedSystemSettings({ lang }: { lang: "id" | "en" }) {
   const s = useSettingsStore() as any;
   return (
     <div>
-      <Toggle checked={!!s.globalMediaKeys} onChange={s.setGlobalMediaKeys} label="Global media keys" desc="Media Session API — play/pause saat app di belakang" />
-      <Toggle checked={!!s.closeToTray} onChange={s.setCloseToTray} label={lang === "id" ? "Tutup ke tray" : "Close to tray"} desc={lang === "id" ? "Sembunyikan ke tray saat tutup window (bukan keluar)" : "Hide to tray on close instead of quitting"} />
-      <Toggle checked={!!s.startWithWindows} onChange={s.setStartWithWindows} label={lang === "id" ? "Mulai dengan Windows" : "Start with Windows"} />
+      <Toggle checked={!!s.globalMediaKeys} onChange={s.setGlobalMediaKeys}
+        label={T(lang, "Tombol media keyboard", "Media keys")}
+        desc={T(lang, "Tombol putar/jeda di keyboard tetap bekerja saat aplikasi di belakang", "Play/pause keys work while the app is in the background")} />
+      <Toggle checked={!!s.closeToTray} onChange={s.setCloseToTray} label={T(lang, "Tutup ke system tray", "Close to tray")}
+        desc={T(lang, "Tombol tutup menyembunyikan aplikasi ke tray, musik tetap jalan", "Closing hides the app to the tray; music keeps playing")} />
+      <Toggle checked={!!s.startWithWindows} onChange={s.setStartWithWindows} label={T(lang, "Buka saat Windows menyala", "Start with Windows")} />
       <Toggle checked={!!s.maximizeOnStartup} onChange={s.setMaximizeOnStartup}
-        label={lang === "id" ? "Maximize saat buka app" : "Maximize on startup"}
-        desc={lang === "id" ? "Buka window dalam mode layar penuh saat aplikasi dimulai" : "Open the window maximized when the app starts"} />
-      <Toggle checked={s.notificationShowCover !== false} onChange={s.setNotificationShowCover} label={lang === "id" ? "Tampilkan cover di notifikasi" : "Show cover in notifications"} />
+        label={T(lang, "Buka dalam ukuran penuh", "Maximize on startup")}
+        desc={T(lang, "Jendela langsung dimaksimalkan saat aplikasi dibuka", "Open the window maximized")} />
+      <Toggle checked={s.notificationShowCover !== false} onChange={s.setNotificationShowCover} label={T(lang, "Sampul di notifikasi", "Cover in notifications")} />
     </div>
   );
 }
@@ -180,32 +228,22 @@ export function ExtendedLastfmSettings({ lang }: { lang: "id" | "en" }) {
   const s = useSettingsStore() as any;
   return (
     <div>
-      <Toggle checked={!!s.lastfmEnabled} onChange={s.setLastfmEnabled} label="Last.fm scrobbling" desc={lang === "id" ? "Off by default — butuh API key & session" : "Off by default — needs API key & session"} />
-      <label style={{ display: "block", marginBottom: 10 }}>
-        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>API Key</span>
-        <input value={s.lastfmApiKey ?? ""} onChange={e => s.setLastfmApiKey(e.target.value)} style={{
-          width: "100%", marginTop: 4, padding: "7px 9px", borderRadius: 8, fontSize: 12,
-          background: "var(--bg-overlay)", border: "1px solid var(--border)", color: "var(--text-primary)", fontFamily: "inherit",
-        }} />
+      <Toggle checked={!!s.lastfmEnabled} onChange={s.setLastfmEnabled} label={T(lang, "Kirim riwayat ke Last.fm", "Last.fm scrobbling")}
+        desc={T(lang, "Butuh API key, secret, dan session key dari akun Last.fm", "Needs an API key, secret and session key")} />
+      <label className="set-field">
+        <span>API Key</span>
+        <input value={s.lastfmApiKey ?? ""} onChange={e => s.setLastfmApiKey(e.target.value)} className="input" />
       </label>
-      <label style={{ display: "block", marginBottom: 10 }}>
-        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>API Secret</span>
-        <input value={s.lastfmApiSecret ?? ""} onChange={e => s.setLastfmApiSecret(e.target.value)} type="password" style={{
-          width: "100%", marginTop: 4, padding: "7px 9px", borderRadius: 8, fontSize: 12,
-          background: "var(--bg-overlay)", border: "1px solid var(--border)", color: "var(--text-primary)", fontFamily: "inherit",
-        }} />
+      <label className="set-field">
+        <span>API Secret</span>
+        <input value={s.lastfmApiSecret ?? ""} onChange={e => s.setLastfmApiSecret(e.target.value)} type="password" className="input" />
       </label>
-      <label style={{ display: "block", marginBottom: 10 }}>
-        <span style={{ fontSize: 11, color: "var(--text-muted)" }}>Session Key</span>
-        <input value={s.lastfmSessionKey ?? ""} onChange={e => s.setLastfmSessionKey(e.target.value)} type="password" style={{
-          width: "100%", marginTop: 4, padding: "7px 9px", borderRadius: 8, fontSize: 12,
-          background: "var(--bg-overlay)", border: "1px solid var(--border)", color: "var(--text-primary)", fontFamily: "inherit",
-        }} />
+      <label className="set-field">
+        <span>Session Key</span>
+        <input value={s.lastfmSessionKey ?? ""} onChange={e => s.setLastfmSessionKey(e.target.value)} type="password" className="input" />
       </label>
-      <p style={{ fontSize: 10, color: "var(--text-faint)", margin: "0 0 10px" }}>
-        {lang === "id"
-          ? "Secret diperlukan untuk api_sig scrobbling. Dapatkan dari halaman API Last.fm."
-          : "Secret required for api_sig scrobbling. Get it from your Last.fm API account page."}
+      <p className="set-note">
+        {T(lang, "Ketiganya bisa didapat dari halaman akun API Last.fm.", "All three come from your Last.fm API account page.")}
       </p>
     </div>
   );
@@ -214,30 +252,25 @@ export function ExtendedLastfmSettings({ lang }: { lang: "id" | "en" }) {
 export function ExtendedKeybindSettings({ lang }: { lang: "id" | "en" }) {
   const s = useSettingsStore() as any;
   const fields: { key: "fullscreen" | "commandPalette" | "toggleQueue"; label: string; placeholder: string }[] = [
-    { key: "fullscreen", label: lang === "id" ? "Fullscreen now playing" : "Fullscreen now playing", placeholder: "Shift+KeyP" },
-    { key: "commandPalette", label: lang === "id" ? "Command palette" : "Command palette", placeholder: "Ctrl+KeyK" },
-    { key: "toggleQueue", label: lang === "id" ? "Toggle antrian" : "Toggle queue", placeholder: "Ctrl+KeyQ" },
+    { key: "fullscreen", label: T(lang, "Layar penuh sedang diputar", "Fullscreen now playing"), placeholder: "Shift+KeyP" },
+    { key: "commandPalette", label: T(lang, "Fokus ke pencarian", "Focus search"), placeholder: "Ctrl+KeyK" },
+    { key: "toggleQueue", label: T(lang, "Buka/tutup antrian", "Toggle queue"), placeholder: "Ctrl+KeyQ" },
   ];
   return (
     <div>
-      <p style={{ fontSize: 11, color: "var(--text-muted)", marginBottom: 10 }}>
-        {lang === "id"
-          ? "Format: Ctrl+KeyK, Shift+KeyP, Alt+KeyX. Kosongkan untuk default."
-          : "Format: Ctrl+KeyK, Shift+KeyP, Alt+KeyX. Leave empty for default."}
+      <p className="set-note">
+        {T(lang, "Tulis seperti Ctrl+KeyK atau Shift+KeyP. Kosongkan untuk memakai bawaan.", "Write like Ctrl+KeyK or Shift+KeyP. Leave empty for the default.")}
       </p>
       {fields.map(f => (
-        <label key={f.key} style={{ display: "block", marginBottom: 10 }}>
-          <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{f.label}</span>
-          <input
+        <div key={f.key} className="set-row is-inline">
+          <div className="set-label">{f.label}</div>
+          <input className="input set-key"
             value={s.customKeybinds?.[f.key] ?? ""}
             onChange={e => s.setCustomKeybind(f.key, e.target.value.trim())}
             placeholder={f.placeholder}
-            style={{
-              width: "100%", marginTop: 4, padding: "7px 9px", borderRadius: 8, fontSize: 12,
-              background: "var(--bg-overlay)", border: "1px solid var(--border)", color: "var(--text-primary)", fontFamily: "inherit",
-            }}
+            aria-label={f.label}
           />
-        </label>
+        </div>
       ))}
     </div>
   );
@@ -248,28 +281,39 @@ export function ExtendedDataSettings({ lang }: { lang: "id" | "en" }) {
   const { history } = usePlayerStore();
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <button onClick={async () => {
-        const ok = await backupLibraryDb();
-        ok ? toastSuccess("Backup berhasil") : toastError("Backup gagal");
-      }} style={btnStyle}>{lang === "id" ? "Backup library DB" : "Backup library DB"}</button>
-      <button onClick={async () => {
-        const ok = await restoreLibraryDb();
-        ok ? toastSuccess("Restore berhasil — restart app") : toastError("Restore gagal");
-      }} style={btnStyle}>{lang === "id" ? "Restore library DB" : "Restore library DB"}</button>
-      <button onClick={async () => {
-        const ok = await exportListeningHistory(history, songs);
-        ok ? toastSuccess("History JSON exported") : toastInfo("Export dibatalkan");
-      }} style={btnStyle}>{lang === "id" ? "Export history (JSON)" : "Export history (JSON)"}</button>
-      <button onClick={async () => {
-        const ok = await exportListeningHistoryCsv(history, songs);
-        ok ? toastSuccess("History CSV exported") : toastInfo("Export dibatalkan");
-      }} style={btnStyle}>{lang === "id" ? "Export history (CSV)" : "Export history (CSV)"}</button>
+    <div>
+      <div className="set-row is-inline">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="set-label">{T(lang, "Cadangan pustaka", "Library backup")}</div>
+          <div className="set-desc">{T(lang, "Simpan atau pulihkan seluruh database pustaka, rating, dan playlist", "Save or restore the whole library database")}</div>
+        </div>
+        <div className="set-buttons">
+          <button className="btn is-sm" onClick={async () => {
+            const ok = await backupLibraryDb();
+            ok ? toastSuccess("Cadangan pustaka disimpan") : toastError("Cadangan gagal disimpan");
+          }}>{T(lang, "Simpan cadangan", "Back up")}</button>
+          <button className="btn is-sm" onClick={async () => {
+            const ok = await restoreLibraryDb();
+            ok ? toastSuccess("Pustaka dipulihkan — buka ulang aplikasi") : toastError("Pustaka gagal dipulihkan");
+          }}>{T(lang, "Pulihkan", "Restore")}</button>
+        </div>
+      </div>
+      <div className="set-row is-inline">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="set-label">{T(lang, "Ekspor riwayat dengar", "Export listening history")}</div>
+          <div className="set-desc">{T(lang, `${history.length.toLocaleString("id-ID")} catatan pemutaran`, `${history.length} plays`)}</div>
+        </div>
+        <div className="set-buttons">
+          <button className="btn is-sm" onClick={async () => {
+            const ok = await exportListeningHistory(history, songs);
+            ok ? toastSuccess("Riwayat diekspor (JSON)") : toastInfo("Ekspor dibatalkan");
+          }}>JSON</button>
+          <button className="btn is-sm" onClick={async () => {
+            const ok = await exportListeningHistoryCsv(history, songs);
+            ok ? toastSuccess("Riwayat diekspor (CSV)") : toastInfo("Ekspor dibatalkan");
+          }}>CSV</button>
+        </div>
+      </div>
     </div>
   );
 }
-
-const btnStyle = {
-  padding: "8px 14px", borderRadius: 8, fontSize: 12, cursor: "pointer",
-  background: "var(--bg-overlay)", border: "1px solid var(--border)", color: "var(--text-primary)", fontFamily: "inherit", textAlign: "left" as const,
-};
