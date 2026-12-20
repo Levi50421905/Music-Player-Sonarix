@@ -1,0 +1,57 @@
+<!doctype html><meta charset="utf-8">
+<!-- Sumber gambar installer Sonarix. Dirender oleh build-art.ps1; jangan diedit hasil .bmp/.ico-nya. -->
+<style>
+@font-face{font-family:P;font-weight:700;src:url(poppins-700.woff2)}
+@font-face{font-family:P;font-weight:500;src:url(poppins-500.woff2)}
+html,body{margin:0;background:transparent}
+svg{position:absolute;display:block}
+</style><body><script>
+const q=new URLSearchParams(location.search), mode=q.get('m');
+const V=[124,58,237], P=[236,72,153];
+const mix=t=>`rgb(${V.map((v,i)=>Math.round(v+(P[i]-v)*t)).join()})`;
+const add=(x,y,w,h,vw,vh,s)=>document.body.insertAdjacentHTML('beforeend',
+ `<svg style="left:${x}px;top:${y}px" width="${w}" height="${h}" viewBox="0 0 ${vw} ${vh}">${s}</svg>`);
+const word=(x,y,s,fill='#ececf6',anchor='start')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" font-family="P" font-weight="700" font-size="${s}" fill="${fill}">SON<tspan fill="#ef3a3a">AR</tspan>IX</text>`;
+// Cincin spektrum: lingkaran di ikon aplikasi, dengan bar equalizer memancar dari tepinya.
+function ring(cx,cy,r,n,len){
+  let s='';
+  for(const [k,o] of [[1,.9],[.86,.35],[.68,.28],[.5,.2]]) s+=`<circle cx="${cx}" cy="${cy}" r="${r*k}" fill="none" stroke="#7c3aed" stroke-opacity="${o}" stroke-width="${k==1?1.4:.8}"/>`;
+  for(let i=0;i<n;i++){
+    const a=i/n*Math.PI*2-Math.PI/2, t=(1-Math.cos(a+Math.PI/2))/2;
+    const m=.5+.5*Math.sin(i*.55)*Math.sin(i*.21+1), k=.18+.82*Math.pow(m*(.65+.35*Math.abs(Math.sin(i*1.7))),1.15);
+    const r0=r+5, r1=r0+len*k, c=Math.cos(a), d=Math.sin(a);
+    s+=`<line x1="${cx+c*r0}" y1="${cy+d*r0}" x2="${cx+c*r1}" y2="${cy+d*r1}" stroke="${mix(t)}" stroke-width="3"/>`;
+  }
+  for(let i=0;i<12;i++){const a=i/12*Math.PI*2;s+=`<circle cx="${cx+Math.cos(a)*r}" cy="${cy+Math.sin(a)*r}" r="${i%3?1.6:3.2}" fill="${i%3?'#4c1d95':'#8b5cf6'}"/>`}
+  return s;
+}
+const defs=(id,edge)=>`<defs><linearGradient id="g${id}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#07071a"/><stop offset="1" stop-color="#120a2c"/></linearGradient>
+<linearGradient id="f${id}" x1="0" x2="1"><stop offset=".72" stop-color="${edge}" stop-opacity="0"/><stop offset="1" stop-color="${edge}"/></linearGradient></defs>`;
+const side=(x,s)=>add(x,0,240*s,420*s,240,420,defs(x,'#0c0b1d')+`<rect width="240" height="420" fill="url(#g${x})"/>`+ring(62,282,104,84,52)+`<rect width="240" height="420" fill="url(#f${x})"/>`+word(28,57,27)+`<text x="29" y="76" font-family="P" font-weight="500" font-size="11.5" fill="#a78bfa">Music Player</text>`);
+function bars(n,w,gap,lens,y0,base){ // bar membentuk panah ke bawah
+  const W=n*w+(n-1)*gap; let s='';
+  lens.forEach(([a,b],i)=>{const x=128-W/2+i*(w+gap);s+=`<rect x="${x}" y="${a}" width="${w}" height="${b-a}" rx="${w*.18}" fill="${mix(i/(n-1))}"/>`});
+  return s;
+}
+function icon(kind,px){
+  const small=px<=24; let s=`<defs><linearGradient id="t${kind+px}" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#17123a"/><stop offset="1" stop-color="#0a0820"/></linearGradient></defs>
+  <rect x="${small?0:8}" y="${small?0:8}" width="${small?256:240}" height="${small?256:240}" rx="${small?44:54}" fill="url(#t${kind+px})"/>`;
+  if(!small) s+=`<rect x="11" y="11" width="234" height="234" rx="51" fill="none" stroke="#7c3aed" stroke-opacity=".75" stroke-width="${px<=48?8:5}"/>`;
+  if(kind=='i') s+= small
+    ? bars(3,48,16,[[28,108],[28,184],[28,108]])+`<rect x="32" y="208" width="192" height="24" fill="#ec4899"/>`
+    : bars(5,22,12,[[56,92],[56,130],[56,170],[56,130],[56,92]])+`<rect x="54" y="192" width="148" height="12" rx="6" fill="#ec4899"/>`;
+  else s+= small
+    ? `<rect x="32" y="104" width="48" height="48" fill="#7c6bb0"/><rect x="104" y="104" width="48" height="48" fill="#9a6bb0"/><rect x="176" y="104" width="48" height="48" fill="#b86b9c"/>`
+    : [0,1,2,3,4].map(i=>`<rect x="${128-79+i*34}" y="117" width="22" height="22" rx="5" fill="${mix(i/4)}" fill-opacity=".85"/>`).join('')+`<rect x="54" y="192" width="148" height="12" rx="6" fill="#4b4470"/>`;
+  return s;
+}
+const SZ=[16,20,24,32,40,48,64,128,256];
+document.fonts.load('700 20px P').then(()=>document.fonts.load('500 20px P')).then(()=>{
+ if(mode=='side') side(0,+q.get('s'));
+ if(mode=='icons'){ let x=0; for(const s of SZ){add(x,0,s,s,256,256,icon('i',s));add(x,256,s,s,256,256,icon('u',s));x+=s} }
+ if(mode=='msi'){ // kanan terang: teks MSI selalu hitam
+  add(0,0,493,312,493,312,defs('d','#0c0b1d')+`<rect width="493" height="312" fill="#fff"/><svg width="164" height="312"><rect width="164" height="312" fill="url(#gd)"/>${ring(40,212,72,64,36)}${word(20,42,21)}<text x="21" y="57" font-family="P" font-weight="500" font-size="9.5" fill="#a78bfa">Music Player</text></svg>`);
+  add(0,320,493,58,493,58,defs('b','#0c0b1d')+`<rect width="493" height="58" fill="#fff"/><svg x="373" width="120" height="58"><rect width="120" height="58" fill="url(#gb)"/>${word(60,32,17,"#ececf6","middle")}<rect x="23" y="41" width="74" height="3" fill="#ec4899"/></svg>`);
+ }
+});
+</script>

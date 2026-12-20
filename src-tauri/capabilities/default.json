@@ -21,6 +21,8 @@
     "core:window:allow-set-position",
     "core:window:allow-show",
     "core:window:allow-hide",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
     "core:window:allow-set-decorations",
     "core:window:allow-set-skip-taskbar",
     "core:window:allow-set-focus",

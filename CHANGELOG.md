@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.0.3 — 2026-12-20
+
+### Jendela
+- **Tombol tutup** — Jendela bisa macet dan tidak mau ditutup saat WebView2 tersendat. Sekarang Sonarix selalu keluar, paling lama 3 detik setelah ditutup. Berlaku juga untuk Quit di tray
+- **Buka maksimal** — Jendela sekarang benar-benar terbuka maksimal. Pengaturannya sudah ada dan aktif sejak awal, tapi tidak pernah jalan. Bisa dimatikan di Pengaturan
+
+### Installer
+- **Tampilan baru** — Installer `.exe` punya halaman sendiri dengan banner dan ikon baru, dalam bahasa Indonesia atau Inggris mengikuti Windows
+- **Update tidak menghapus pustaka** — Versi baru dipasang langsung di atas versi lama. Sebelumnya installer menyarankan hapus dulu, dan itu ikut menghapus pustaka
+- **Hapus aplikasi** — Pustaka dan pengaturan tetap disimpan, kecuali kamu mencentang untuk menghapusnya
+
+---
+
 ## v2.0.2 — 2026-12-14
 
 ### Lirik

@@ -26,8 +26,8 @@
 
 | Installer | Type | Recommended |
 |-----------|------|-------------|
-| [Sonarix_2.0.2_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.2/Sonarix_2.0.2_x64-setup.exe) | NSIS Installer | ✅ Most users |
-| [Sonarix_2.0.2_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.2/Sonarix_2.0.2_x64_en-US.msi) | MSI Package | For enterprise / IT deployment |
+| [Sonarix_2.0.3_x64-setup.exe](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.3/Sonarix_2.0.3_x64-setup.exe) | NSIS Installer | ✅ Most users |
+| [Sonarix_2.0.3_x64_en-US.msi](https://github.com/Levi50421905/Music-Player-Sonarix/releases/download/v2.0.3/Sonarix_2.0.3_x64_en-US.msi) | MSI Package | For enterprise / IT deployment |
 
 > **Windows only** — macOS and Linux builds are planned for a future release.
 
@@ -65,12 +65,12 @@
 ## 📦 Installation
 
 ### Option 1 — NSIS Installer (Recommended)
-1. Download `Sonarix_2.0.2_x64-setup.exe`
+1. Download `Sonarix_2.0.3_x64-setup.exe`
 2. Run the installer and follow the setup wizard
 3. Launch **Sonarix** from the Start Menu or Desktop shortcut
 
 ### Option 2 — MSI Package
-1. Download `Sonarix_2.0.2_x64_en-US.msi`
+1. Download `Sonarix_2.0.3_x64_en-US.msi`
 2. Run the `.msi` file
 3. Follow the Windows Installer prompts
 
@@ -110,7 +110,14 @@ No telemetry. No accounts. No subscriptions.
 
 ## 📋 Changelog
 
-### v2.0.2 — Latest Release
+### v2.0.3 — Latest Release
+
+- **Close button** — the window could get stuck and refuse to close; Sonarix now always exits, within 3 seconds at most
+- **Opens maximized** — the existing setting now actually works (can be turned off in Settings)
+- **New installer** — its own look, English or Indonesian; updates install over the old version and keep your library
+- **Uninstall** keeps your library and settings unless you tick the box to delete them
+
+### v2.0.2
 
 - **Lyrics no longer run ahead** — when a song's tag holds only plain lyric text, the synced `.lrc` next to it is used instead
 - **Plain lyrics** are shown as plain text, without a highlighted line

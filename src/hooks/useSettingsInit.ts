@@ -130,11 +130,13 @@ export function useSettingsInit() {
     root.style.setProperty("--accent-pink-border", "rgba(236,72,153,0.35)");
 
     // ── 9. Maximize window on startup ────────────────────────────────────────
-    if (settings.maximizeOnStartup !== false) {
+    // Jendela sudah dibuka maksimal dari tauri.conf.json supaya tidak melompat;
+    // di sini tinggal dikembalikan ke ukuran biasa kalau pengaturannya dimatikan.
+    if (settings.maximizeOnStartup === false) {
       (async () => {
         try {
           const { getCurrentWindow } = await import("@tauri-apps/api/window");
-          await getCurrentWindow().maximize();
+          await getCurrentWindow().unmaximize();
         } catch {
           // Web dev or Tauri unavailable
         }

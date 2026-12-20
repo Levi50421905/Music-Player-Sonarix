@@ -26,6 +26,68 @@ static DECODE_SEM: OnceCell<Arc<Semaphore>> = OnceCell::const_new();
 // Synced from frontend settings (closeToTray)
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(false);
 
+/// Pengaman keluar: `app.exit()` butuh thread utama, jadi kalau WebView2 tersendat
+/// jendela tidak bisa ditutup. Kalau prosesnya masih hidup setelah 3 detik, hentikan langsung.
+fn force_exit_soon() {
+    static ARMED: AtomicBool = AtomicBool::new(false);
+    if ARMED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        #[cfg(windows)]
+        unsafe {
+            close_guard::TerminateProcess(close_guard::GetCurrentProcess(), 0);
+        }
+        #[cfg(not(windows))]
+        std::process::exit(0);
+    });
+}
+
+/// Menangkap WM_CLOSE sebelum antrian event Tauri, karena antrian itu bisa tertahan
+/// walaupun jendelanya masih merespons.
+#[cfg(windows)]
+mod close_guard {
+    use super::{force_exit_soon, Ordering, CLOSE_TO_TRAY};
+    use std::ffi::c_void;
+
+    type SubclassProc =
+        unsafe extern "system" fn(*mut c_void, u32, usize, isize, usize, usize) -> isize;
+
+    #[link(name = "comctl32")]
+    extern "system" {
+        fn SetWindowSubclass(hwnd: *mut c_void, cb: SubclassProc, id: usize, data: usize) -> i32;
+        fn DefSubclassProc(hwnd: *mut c_void, msg: u32, w: usize, l: isize) -> isize;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        pub fn GetCurrentProcess() -> *mut c_void;
+        pub fn TerminateProcess(process: *mut c_void, code: u32) -> i32;
+    }
+
+    const WM_CLOSE: u32 = 0x0010;
+
+    unsafe extern "system" fn on_message(
+        hwnd: *mut c_void,
+        msg: u32,
+        w: usize,
+        l: isize,
+        _id: usize,
+        _data: usize,
+    ) -> isize {
+        if msg == WM_CLOSE && !CLOSE_TO_TRAY.load(Ordering::Relaxed) {
+            force_exit_soon();
+        }
+        DefSubclassProc(hwnd, msg, w, l)
+    }
+
+    pub fn install(hwnd: *mut c_void) {
+        unsafe {
+            SetWindowSubclass(hwnd, on_message, 0x50A7, 0);
+        }
+    }
+}
+
 async fn decode_semaphore() -> Arc<Semaphore> {
     DECODE_SEM
         .get_or_init(|| async { Arc::new(Semaphore::new(2)) })
@@ -101,6 +163,7 @@ pub fn run() {
                             }
                         }
                         "tray_quit" => {
+                            force_exit_soon();
                             app.exit(0);
                         }
                         _ => {}
@@ -124,6 +187,10 @@ pub fn run() {
 
             let app_handle = app.handle().clone();
             if let Some(main_win) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                if let Ok(hwnd) = main_win.hwnd() {
+                    close_guard::install(hwnd.0);
+                }
                 main_win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         if CLOSE_TO_TRAY.load(Ordering::Relaxed) {
@@ -354,6 +421,7 @@ fn set_close_to_tray(enabled: bool) {
 
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
+    force_exit_soon();
     if let Some(mini) = app.get_webview_window("mini") {
         let _ = mini.close();
     }

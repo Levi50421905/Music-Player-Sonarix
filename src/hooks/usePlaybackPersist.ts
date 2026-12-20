@@ -188,7 +188,9 @@ export function usePlaybackPersist({ isLibraryReady }: Props) {
       if (!(window as any).__TAURI_INTERNALS__) return;
       try {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
-        unlistenClose = await getCurrentWindow().onCloseRequested(() => {
+        // listen biasa, bukan onCloseRequested: yang itu memanggil destroy() sesudahnya,
+        // padahal menutup atau menyembunyikan ke tray diurus Rust
+        unlistenClose = await getCurrentWindow().listen("tauri://close-requested", () => {
           saveNowFromEngine();
           usePlayerStore.getState()._rebuildUnified();
         });
