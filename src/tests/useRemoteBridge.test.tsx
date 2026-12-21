@@ -148,6 +148,22 @@ describe("useRemoteBridge", () => {
     view.unmount();
   });
 
+  it("mengabarkan sisa sleep timer secara berkala, supaya HP yang baru masuk tidak keliru", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = { ...handlers(), sleepTimer: { ...idle, endsAt: Date.now() + 1_800_000, remaining: 1800 } };
+      const view = renderHook(p => useRemoteBridge(p), { initialProps: h as any });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+      expect(sent("settings").at(-1).sleep).toEqual({ mode: "timer", remaining: 1800 });
+      const before = sent("settings").length;
+      view.rerender({ ...h, sleepTimer: { ...h.sleepTimer, remaining: 1740 } } as any);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(sent("settings").length).toBeGreaterThan(before);
+      expect(sent("settings").at(-1).sleep.remaining).toBe(1740);
+      view.unmount();
+    } finally { vi.useRealTimers(); }
+  });
+
   it("membuang cover dan waveform dari lagu yang sudah berganti", async () => {
     let finishOld!: (v: any) => void;
     media.cover.mockImplementationOnce(() => new Promise(r => { finishOld = r; }))

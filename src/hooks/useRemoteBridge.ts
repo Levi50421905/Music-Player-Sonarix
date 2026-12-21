@@ -12,6 +12,8 @@ import { usePlayerStore, useSettingsStore } from "../store";
 
 const WAVE_BARS = 52;
 const RESEND_MS = 5000;
+/** Server mengulang pengaturan terakhir ke HP yang baru masuk, jadi sisa sleep timer di dalamnya tidak boleh basi. */
+const TIMER_RESEND_MS = 30_000;
 /** Lompatan posisi yang lebih besar dari ini berarti lagu digeser, bukan berjalan biasa. */
 const JUMP_SEC = 1.5;
 const REPEAT = { off: "all_stop", all: "repeat_all", one: "repeat_one" } as const;
@@ -141,15 +143,19 @@ export function useRemoteBridge(handlers: Handlers) {
     return () => { unsubscribe(); clearInterval(timer); };
   }, [active, handlers.playbackSpeed, publishState]);
 
-  // Pengaturan. Sisa waktu dihitung sendiri oleh HP, jadi tidak dikirim tiap detik.
+  // Pengaturan. HP menghitung mundur sendiri di antara dua kiriman.
   const { endsAt, pauseAfterSong } = handlers.sleepTimer;
   const { eqPreset, crossfadeSec, queueEndBehavior, replayGainEnabled, skipSilence } = useSettingsStore();
   useEffect(() => {
     if (!active) return;
-    publish("settings", buildSettings(
+    const send = () => publish("settings", buildSettings(
       { eqPreset, crossfadeSec, queueEndBehavior, replayGainEnabled, skipSilence },
       ref.current.sleepTimer,
     ));
+    send();
+    if (!endsAt) return;
+    const timer = setInterval(send, TIMER_RESEND_MS);
+    return () => clearInterval(timer);
   }, [active, endsAt, pauseAfterSong, eqPreset, crossfadeSec, queueEndBehavior, replayGainEnabled, skipSilence]);
 
   // Cover dan waveform. Hasil dari lagu yang sudah berganti dibuang.
