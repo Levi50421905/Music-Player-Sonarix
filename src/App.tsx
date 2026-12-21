@@ -33,6 +33,7 @@ import { hydrateBookmarks } from "./lib/bookmarks";
 // ── [NEW] Import 3 hal baru ──────────────────────────────────────────────────
 import { usePlaybackPersist, applyPendingSeek, restorePlaybackSession } from "./hooks/usePlaybackPersist";
 import { useSettingsInit } from "./hooks/useSettingsInit";   // ← [NEW]
+import { useRemoteBridge } from "./hooks/useRemoteBridge";
 import { useFolderWatch } from "./lib/useFolderWatch";        // ← [NEW] sudah ada, tinggal import
 import { useLang } from "./lib/i18n";                         // ← [NEW] untuk label tab
 
@@ -822,6 +823,10 @@ useEffect(() => {
     isInitialized.current = true;
   }, []);
 
+  useRemoteBridge({
+    playPause: handlePlayPause, next: () => handleNext("user"), prev: handlePrev,
+    startSleep, clearSleep, pauseAfterSong: startPauseAfterSong, sleepTimer, playbackSpeed,
+  });
   useMiniPlayerCommands({ onPlayPause: handlePlayPause, onNext: () => handleNext("user"), onPrev: handlePrev });
 
 useEffect(() => {

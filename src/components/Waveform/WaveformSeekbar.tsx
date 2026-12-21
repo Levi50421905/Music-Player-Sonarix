@@ -99,6 +99,22 @@ function peaksToBars(peaks: Float32Array, barCount: number): Float32Array {
   return bars;
 }
 
+/** Tinggi batang 0–100 untuk remote HP, atau null kalau lagunya tidak bisa dibaca. */
+export async function getWaveBars(filePath: string, count: number, signal?: AbortSignal): Promise<number[] | null> {
+  if (!peaksCache.has(filePath)) {
+    await new Promise(resolve => setTimeout(resolve, WAVEFORM_DELAY_MS));
+    if (signal?.aborted) return null;
+  }
+  let peaks = peaksCache.get(filePath);
+  if (peaks === undefined) {
+    const h = acquirePeaks(filePath);
+    signal?.addEventListener("abort", h.release, { once: true });
+    peaks = await h.promise;
+    h.release();
+  }
+  return peaks && Array.from(peaksToBars(peaks, count), v => Math.round(v * 100));
+}
+
 /** Baca warna CSS (hex atau rgb) jadi "r,g,b" agar bisa dipakai di canvas. */
 function cssVarRgb(name: string, fallback: string): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();

@@ -1,0 +1,172 @@
+/** Menghubungkan HP ke pemutar: perintah masuk dijalankan, keadaan pemutar dikirim balik. */
+import { useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { audioEngine } from "../lib/audioEngine";
+import { EQ_PRESETS } from "../lib/eqPresets";
+import { remoteCover } from "../lib/remoteCover";
+import { buildSettings, buildState } from "../lib/remoteState";
+import { getWaveBars } from "../components/Waveform/WaveformSeekbar";
+import type { SleepTimerState } from "../components/Player/SleepTimer";
+import { usePlayerStore, useSettingsStore } from "../store";
+
+const WAVE_BARS = 52;
+const RESEND_MS = 5000;
+/** Lompatan posisi yang lebih besar dari ini berarti lagu digeser, bukan berjalan biasa. */
+const JUMP_SEC = 1.5;
+
+interface Handlers {
+  playPause(): void | Promise<void>;
+  next(): void;
+  prev(): void;
+  startSleep(minutes: number): void;
+  clearSleep(): void;
+  pauseAfterSong(): void;
+  sleepTimer: SleepTimerState;
+  playbackSpeed: number;
+}
+
+type Setting =
+  | { key: "sleep"; value: "off" | "song" | number }
+  | { key: "eq"; value: string }
+  | { key: "crossfade"; value: number }
+  | { key: "queueEnd"; value: "stop" | "loop" | "radio" }
+  | { key: "replayGain" | "skipSilence"; value: boolean };
+
+type Command =
+  | { t: "play" | "pause" | "next" | "prev" }
+  | { t: "volume" | "seek"; value: number }
+  | { t: "set"; value: Setting };
+
+function applySetting(s: Setting, h: Handlers) {
+  const store = useSettingsStore.getState();
+  switch (s.key) {
+    case "sleep":
+      if (s.value === "off") h.clearSleep();
+      else if (s.value === "song") h.pauseAfterSong();
+      else h.startSleep(s.value);
+      break;
+    case "eq": {
+      if (!Object.keys(EQ_PRESETS).includes(s.value)) break;
+      const gains = EQ_PRESETS[s.value];
+      store.setEqGains(gains);
+      store.setEqPreset(s.value);
+      audioEngine.setEqPreset(gains);
+      break;
+    }
+    case "crossfade": store.setCrossfadeSec(s.value); break;
+    case "queueEnd": store.setQueueEndBehavior(s.value); break;
+    case "replayGain": store.setReplayGainEnabled(s.value); break;
+    case "skipSilence": store.setSkipSilence(s.value); break;
+  }
+}
+
+function runCommand(c: Command, h: Handlers) {
+  const p = usePlayerStore.getState();
+  switch (c.t) {
+    case "play": if (!p.isPlaying) void h.playPause(); break;
+    case "pause": if (p.isPlaying) void h.playPause(); break;
+    case "next": h.next(); break;
+    case "prev": h.prev(); break;
+    case "volume": p.setVolume(c.value); break;
+    case "seek": {
+      const length = audioEngine.duration || p.currentSong?.duration || 0;
+      audioEngine.seek(length > 0 ? Math.min(c.value, length) : c.value);
+      break;
+    }
+    case "set": applySetting(c.value, h); break;
+  }
+}
+
+const publish = (kind: string, data: unknown) => { invoke("remote_publish", { kind, data }).catch(() => {}); };
+
+export function useRemoteBridge(handlers: Handlers) {
+  const ref = useRef(handlers);
+  ref.current = handlers;
+  const obi = useRef<{ id: number; color: string | null } | null>(null);
+  const [active, setActive] = useState(false);
+
+  const publishState = useRef(() => {
+    const p = usePlayerStore.getState();
+    publish("state", buildState({
+      song: p.currentSong,
+      position: audioEngine.currentTime,
+      duration: audioEngine.duration,
+      rate: ref.current.playbackSpeed,
+      playing: p.isPlaying,
+      volume: p.volume,
+      obi: obi.current && obi.current.id === p.currentSong?.id ? obi.current.color : null,
+    }));
+  }).current;
+
+  // Nyala atau mati, dan perintah dari HP.
+  useEffect(() => {
+    let stopped = false;
+    const stops: (() => void)[] = [];
+    const on = <T,>(name: string, fn: (payload: T) => void) =>
+      listen<T>(name, e => fn(e.payload))
+        .then(stop => { if (stopped) stop(); else stops.push(stop); })
+        .catch(() => {});
+    (async () => {
+      await on<{ running: boolean }>("remote:status", s => setActive(s.running));
+      await on<Command>("remote:command", c => {
+        runCommand(c, ref.current);
+        if (c.t === "seek") publishState();
+      });
+      const status = await invoke<{ running: boolean }>("remote_status").catch(() => null);
+      if (!stopped && status) setActive(status.running);
+    })();
+    return () => { stopped = true; stops.forEach(stop => stop()); };
+  }, [publishState]);
+
+  // Keadaan pemutar. Hanya dikirim saat ada yang berubah, ditambah sekali tiap 5 detik.
+  useEffect(() => {
+    if (!active) return;
+    publishState();
+    const unsubscribe = usePlayerStore.subscribe((s, prev) => {
+      if (
+        s.currentSong !== prev.currentSong || s.isPlaying !== prev.isPlaying ||
+        s.volume !== prev.volume || Math.abs(s.currentTime - prev.currentTime) > JUMP_SEC
+      ) publishState();
+    });
+    const timer = setInterval(() => { if (usePlayerStore.getState().isPlaying) publishState(); }, RESEND_MS);
+    return () => { unsubscribe(); clearInterval(timer); };
+  }, [active, handlers.playbackSpeed, publishState]);
+
+  // Pengaturan. Sisa waktu dihitung sendiri oleh HP, jadi tidak dikirim tiap detik.
+  const { endsAt, pauseAfterSong } = handlers.sleepTimer;
+  const { eqPreset, crossfadeSec, queueEndBehavior, replayGainEnabled, skipSilence } = useSettingsStore();
+  useEffect(() => {
+    if (!active) return;
+    publish("settings", buildSettings(
+      { eqPreset, crossfadeSec, queueEndBehavior, replayGainEnabled, skipSilence },
+      ref.current.sleepTimer,
+    ));
+  }, [active, endsAt, pauseAfterSong, eqPreset, crossfadeSec, queueEndBehavior, replayGainEnabled, skipSilence]);
+
+  // Cover dan waveform. Hasil dari lagu yang sudah berganti dibuang.
+  const songId = usePlayerStore(s => s.currentSong?.id);
+  const coverRef = usePlayerStore(s => s.currentSong?.cover_art);
+  useEffect(() => {
+    const song = usePlayerStore.getState().currentSong;
+    if (!active || !song) return;
+    let stale = false;
+    remoteCover(song).then(c => {
+      if (stale) return;
+      obi.current = { id: song.id, color: c.obi };
+      publish("cover", { id: song.id, jpg: c.jpg });
+      publishState();
+    });
+    return () => { stale = true; };
+  }, [active, songId, coverRef, publishState]);
+
+  useEffect(() => {
+    const song = usePlayerStore.getState().currentSong;
+    if (!active || !song) return;
+    const cancel = new AbortController();
+    getWaveBars(song.path, WAVE_BARS, cancel.signal).then(bars => {
+      if (!cancel.signal.aborted) publish("wave", { id: song.id, bars });
+    });
+    return () => cancel.abort();
+  }, [active, songId]);
+}
