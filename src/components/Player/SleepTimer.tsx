@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { audioEngine } from "../../lib/audioEngine";
+import { fadeFactor } from "../../lib/volume";
 import { usePlayerStore } from "../../store";
 import { toastInfo } from "../Notification/ToastSystem";
 
@@ -26,7 +27,6 @@ export interface SleepTimerState {
 
 interface PersistedTimer {
   endsAt: number;
-  originalVolume: number;
 }
 
 function loadPersistedTimer(): PersistedTimer | null {
@@ -58,9 +58,7 @@ export function useSleepTimer() {
   });
 
   const intervalRef    = useRef<ReturnType<typeof setInterval> | null>(null);
-  const originalVolume = useRef<number>(80);
   const pauseAfterRef  = useRef(false);
-  const { volume }     = usePlayerStore();
 
   const stopInterval = useCallback(() => {
     if (intervalRef.current) {
@@ -69,18 +67,13 @@ export function useSleepTimer() {
     }
   }, []);
 
-  const restoreVolume = useCallback(() => {
-    audioEngine.setVolume(originalVolume.current);
-    usePlayerStore.getState().setVolume(originalVolume.current);
-  }, []);
-
   const clear = useCallback(() => {
     stopInterval();
-    if (timer.fading) restoreVolume();
+    audioEngine.setFade(1);
     savePersistedTimer(null);
     setTimer({ endsAt: null, remaining: 0, fading: false, pauseAfterSong: false });
     pauseAfterRef.current = false;
-  }, [timer.fading, stopInterval, restoreVolume]);
+  }, [stopInterval]);
 
   const startInterval = useCallback((endsAt: number) => {
     stopInterval();
@@ -91,39 +84,40 @@ export function useSleepTimer() {
         if (remaining <= 0) {
           audioEngine.pause();
           usePlayerStore.getState().setIsPlaying(false);
-          restoreVolume();
+          audioEngine.setFade(1);
           savePersistedTimer(null);
           stopInterval();
           toastInfo("Sleep timer: music paused");
           return { endsAt: null, remaining: 0, fading: false, pauseAfterSong: false };
         }
         if (remaining <= FADE_SECONDS) {
-          const fadePct = remaining / FADE_SECONDS;
-          audioEngine.setVolume(Math.max(0, Math.round(originalVolume.current * fadePct)));
+          audioEngine.setFade(fadeFactor(remaining, FADE_SECONDS));
           return { ...prev, remaining, fading: true };
         }
         return { ...prev, remaining };
       });
     }, 1000);
-  }, [stopInterval, restoreVolume]);
+  }, [stopInterval]);
 
   const start = useCallback((minutes: number) => {
     stopInterval();
-    originalVolume.current = volume;
+    audioEngine.setFade(1);
     const endsAt = Date.now() + minutes * 60_000;
-    savePersistedTimer({ endsAt, originalVolume: volume });
+    savePersistedTimer({ endsAt });
     setTimer({ endsAt, remaining: minutes * 60, fading: false, pauseAfterSong: false });
     pauseAfterRef.current = false;
     toastInfo(`Sleep timer: pauses in ${minutes} min`);
     startInterval(endsAt);
-  }, [volume, stopInterval, startInterval]);
+  }, [stopInterval, startInterval]);
 
   const startPauseAfterSong = useCallback(() => {
+    stopInterval();
+    audioEngine.setFade(1);
     savePersistedTimer(null);
     setTimer(prev => ({ ...prev, pauseAfterSong: true, endsAt: null, remaining: 0, fading: false }));
     pauseAfterRef.current = true;
     toastInfo("Music will pause after this song");
-  }, []);
+  }, [stopInterval]);
 
   const shouldPauseAfterSong = useCallback(() => {
     if (pauseAfterRef.current) {
@@ -138,7 +132,6 @@ export function useSleepTimer() {
   useEffect(() => {
     const saved = loadPersistedTimer();
     if (!saved) return;
-    originalVolume.current = saved.originalVolume;
     const remaining = Math.max(0, Math.round((saved.endsAt - Date.now()) / 1000));
     setTimer({
       endsAt: saved.endsAt,
