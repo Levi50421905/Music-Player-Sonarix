@@ -41,6 +41,7 @@ import {
   ExtendedPlaybackSettings, ExtendedLibrarySettings, ExtendedAppearanceSettings,
   ExtendedLyricsSettings, ExtendedSystemSettings, ExtendedLastfmSettings, ExtendedKeybindSettings, ExtendedDataSettings,
 } from "./ExtendedSettingsSections";
+import RemoteSection from "./RemoteSection";
 
 type ThemeKey = "light" | "warm" | "dark" | "darker" | "amoled" | "dim";
 
@@ -204,7 +205,7 @@ const SHORTCUTS_EN = [
   { keys: ["1–5"],         action: "Rate current track" },
 ];
 
-type Section = "appearance" | "playback" | "library" | "lyrics" | "notifications" | "shortcuts" | "about";
+type Section = "appearance" | "playback" | "remote" | "library" | "lyrics" | "notifications" | "shortcuts" | "about";
 type FeedbackLevel = "success" | "error" | "info";
 interface Feedback { message: string; level: FeedbackLevel }
 
@@ -219,6 +220,12 @@ const NavIcons: Record<Section, React.ReactNode> = {
   playback: (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
       <polygon points="3 2 13 8 3 14 3 2"/>
+    </svg>
+  ),
+  remote: (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="4" y="1" width="8" height="14" rx="1.5"/>
+      <path d="M7 12.5h2"/>
     </svg>
   ),
   library: (
@@ -254,11 +261,11 @@ const NavIcons: Record<Section, React.ReactNode> = {
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function SettingCard({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
+export function SettingCard({ children, style }: { children: React.ReactNode; style?: React.CSSProperties }) {
   return <div className="set-group" style={style}>{children}</div>;
 }
 
-function SettingRow({ label, desc, children, wide }: {
+export function SettingRow({ label, desc, children, wide }: {
   label: string; desc?: string; children: React.ReactNode; last?: boolean;
   /** Kontrol lebar (grid tema, pemilih latar) diletakkan di bawah teks. */
   wide?: boolean;
@@ -286,7 +293,7 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
   );
 }
 
-function ToggleRow({ label, desc, checked, onChange }: {
+export function ToggleRow({ label, desc, checked, onChange }: {
   label: string; desc?: string; checked: boolean;
   onChange: (v: boolean) => void; last?: boolean;
 }) {
@@ -341,7 +348,7 @@ function toOsPath(p: string): string {
   return /^[A-Za-z]:\//.test(p) ? p.replace(/\//g, "\\") : p;
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
+export function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h3 className="set-group-title">{children}</h3>;
 }
 
@@ -881,6 +888,7 @@ export default function SettingsPanel() {
   const sectionLabels: Record<Section, string> = {
     appearance: lang === "id" ? "Tampilan" : "Appearance",
     playback: lang === "id" ? "Pemutaran" : "Playback",
+    remote: lang === "id" ? "Remote HP" : "Phone remote",
     library: lang === "id" ? "Pustaka" : "Library",
     lyrics: lang === "id" ? "Lirik" : "Lyrics",
     notifications: lang === "id" ? "Notifikasi" : "Notifications",
@@ -1241,6 +1249,9 @@ export default function SettingsPanel() {
                 </SettingCard>
               </div>
             )}
+
+            {/* ──────────────── REMOTE ──────────────── */}
+            {section === "remote" && <RemoteSection lang={lang} />}
 
             {/* ──────────────── LIBRARY ──────────────── */}
             {section === "library" && (

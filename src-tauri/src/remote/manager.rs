@@ -216,9 +216,18 @@ impl Remote {
                 *lock(&self.running) = Some(Running { server, announcement });
                 None
             }
-            Err(e) => Some(format!("Remote tidak bisa dinyalakan: {e}")),
+            Err(e) => Some(start_error(&e)),
         };
         *lock(&self.error) = error;
+    }
+}
+
+/// "ports-busy" diterjemahkan halaman pengaturan. Windows memberi PermissionDenied untuk port yang dipesan sistem.
+fn start_error(e: &std::io::Error) -> String {
+    use std::io::ErrorKind::{AddrInUse, PermissionDenied};
+    match e.kind() {
+        AddrInUse | PermissionDenied => "ports-busy".into(),
+        _ => format!("Remote tidak bisa dinyalakan: {e}"),
     }
 }
 
@@ -226,6 +235,14 @@ impl Remote {
 mod tests {
     use super::super::store::Device;
     use super::*;
+
+    #[test]
+    fn semua_port_terpakai_punya_kode_sendiri() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(start_error(&Error::from(ErrorKind::AddrInUse)), "ports-busy");
+        assert_eq!(start_error(&Error::from(ErrorKind::PermissionDenied)), "ports-busy");
+        assert!(start_error(&Error::other("lain")).contains("lain"));
+    }
 
     struct Dir(PathBuf);
     impl Drop for Dir {
