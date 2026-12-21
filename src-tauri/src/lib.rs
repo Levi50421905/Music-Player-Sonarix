@@ -46,6 +46,7 @@ fn force_exit_soon() {
 }
 
 mod remote;
+mod waveform;
 
 /// Menangkap WM_CLOSE sebelum antrian event Tauri, karena antrian itu bisa tertahan
 /// walaupun jendelanya masih merespons.
@@ -261,6 +262,7 @@ pub fn run() {
             unblock_file,       // Windows Zone.Identifier
             write_audio_metadata,
             read_embedded_lyrics,
+            waveform::waveform_peaks,
             remote::commands::remote_status,
             remote::commands::remote_set_enabled,
             remote::commands::remote_set_name,

@@ -11,7 +11,8 @@
  */
 
 import { useEffect, useRef, useCallback, useState } from "react";
-import { audioEngine, getWaveformSourceUrl } from "../../lib/audioEngine";
+import { invoke } from "@tauri-apps/api/core";
+import { audioEngine } from "../../lib/audioEngine";
 
 export type WaveformVariant = "bars" | "mirror" | "line";
 
@@ -27,62 +28,25 @@ interface Props {
 const waveformCache = new Map<string, Float32Array>();
 
 // ─── Peaks bersama ────────────────────────────────────────────────────────────
-// Satu decode per file, dipakai dock dan layar penuh sekaligus (dengan jumlah
-// bar berbeda). Fetch dibatalkan bila tidak ada lagi yang menunggu.
-const PEAK_RES = 1024;
+// Satu hitungan per lagu, dipakai dock, layar penuh, dan remote HP (dengan jumlah
+// bar berbeda). Dihitung di Rust: jendela tidak boleh membaca isi berkas lewat fetch (CSP).
 const peaksCache = new Map<string, Float32Array | null>();
-const peaksInflight = new Map<string, { promise: Promise<Float32Array | null>; ctrl: AbortController; users: number }>();
+const peaksInflight = new Map<string, Promise<Float32Array | null>>();
 const WAVEFORM_DELAY_MS = 900;
 
-async function computePeaks(filePath: string, signal: AbortSignal): Promise<Float32Array | null> {
-  const url = await getWaveformSourceUrl(filePath);
-  if (!url || signal.aborted) return null;
-  try {
-    const response = await fetch(url, { signal });
-    if (!response.ok) return null;
-    const buffer = await response.arrayBuffer();
-    if (signal.aborted) return null;
-    const offlineCtx = new OfflineAudioContext(1, 1, 22050);
-    const audioBuffer = await offlineCtx.decodeAudioData(buffer);
-    const data = audioBuffer.getChannelData(0);
-    const seg = Math.max(1, Math.floor(data.length / PEAK_RES));
-    const peaks = new Float32Array(PEAK_RES);
-    for (let i = 0; i < PEAK_RES; i++) {
-      let sum = 0;
-      const start = i * seg;
-      const end = Math.min(data.length, start + seg);
-      for (let j = start; j < end; j += 4) sum += data[j] * data[j];
-      peaks[i] = Math.sqrt(sum / Math.max(1, (end - start) / 4));
-    }
-    return peaks;
-  } catch {
-    return null;
+function loadPeaks(filePath: string): Promise<Float32Array | null> {
+  let loading = peaksInflight.get(filePath);
+  if (!loading) {
+    loading = invoke<number[]>("waveform_peaks", { path: filePath })
+      .then(p => Float32Array.from(p), () => null)
+      .then(peaks => {
+        peaksCache.set(filePath, peaks);
+        peaksInflight.delete(filePath);
+        return peaks;
+      });
+    peaksInflight.set(filePath, loading);
   }
-}
-
-function acquirePeaks(filePath: string): { promise: Promise<Float32Array | null>; release: () => void } {
-  let entry = peaksInflight.get(filePath);
-  if (!entry) {
-    const ctrl = new AbortController();
-    const promise = computePeaks(filePath, ctrl.signal).then(p => {
-      if (!ctrl.signal.aborted) peaksCache.set(filePath, p);
-      return p;
-    }).finally(() => { if (peaksInflight.get(filePath)?.ctrl === ctrl) peaksInflight.delete(filePath); });
-    entry = { promise, ctrl, users: 0 };
-    peaksInflight.set(filePath, entry);
-  }
-  entry.users++;
-  const e = entry;
-  let released = false;
-  return {
-    promise: e.promise,
-    release: () => {
-      if (released) return;
-      released = true;
-      e.users--;
-      if (e.users <= 0) { e.ctrl.abort(); peaksInflight.delete(filePath); }
-    },
-  };
+  return loading;
 }
 
 function peaksToBars(peaks: Float32Array, barCount: number): Float32Array {
@@ -106,12 +70,7 @@ export async function getWaveBars(filePath: string, count: number, signal?: Abor
     if (signal?.aborted) return null;
   }
   let peaks = peaksCache.get(filePath);
-  if (peaks === undefined) {
-    const h = acquirePeaks(filePath);
-    signal?.addEventListener("abort", h.release, { once: true });
-    peaks = await h.promise;
-    h.release();
-  }
+  if (peaks === undefined) peaks = await loadPeaks(filePath);
   return peaks && Array.from(peaksToBars(peaks, count), v => Math.round(v * 100));
 }
 
@@ -175,14 +134,11 @@ export default function WaveformSeekbar({
 
     setLoading(true);
     let cancelled = false;
-    let release: (() => void) | null = null;
     const timer = setTimeout(() => {
-      const h = acquirePeaks(filePath);
-      release = h.release;
-      h.promise.then(p => { if (!cancelled) finish(p); });
+      loadPeaks(filePath).then(p => { if (!cancelled) finish(p); });
     }, WAVEFORM_DELAY_MS);
 
-    return () => { cancelled = true; clearTimeout(timer); release?.(); };
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [filePath, barCount]);
 
   // Draw canvas

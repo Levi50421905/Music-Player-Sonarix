@@ -96,15 +96,6 @@ function probeNative(filePath: string): void {
   el.src = toAssetUrl(filePath);
 }
 
-/** URL untuk membaca data audio (waveform): file asli kalau bisa diputar
- *  langsung, kalau tidak hasil decode yang sudah ada di cache. */
-export async function getWaveformSourceUrl(filePath: string): Promise<string | null> {
-  if (!NEEDS_DECODE.has(getExt(filePath)) || canTryNative(filePath)) return toAssetUrl(filePath);
-  try {
-    const cached: string = await invoke("get_cache_path", { sourcePath: filePath });
-    return cached ? toAssetUrl(cached) : null;
-  } catch { return null; }
-}
 const CACHE_MAX_BYTES     = 1_073_741_824; // 1 GB
 const MAX_BG_DECODE       = 2;
 const VOLUME_RAMP_S       = 0.06;
