@@ -44,6 +44,8 @@ fn force_exit_soon() {
     });
 }
 
+mod remote;
+
 /// Menangkap WM_CLOSE sebelum antrian event Tauri, karena antrian itu bisa tertahan
 /// walaupun jendelanya masih merespons.
 #[cfg(windows)]
