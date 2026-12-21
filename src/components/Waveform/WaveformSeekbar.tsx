@@ -31,22 +31,32 @@ const waveformCache = new Map<string, Float32Array>();
 // Satu hitungan per lagu, dipakai dock, layar penuh, dan remote HP (dengan jumlah
 // bar berbeda). Dihitung di Rust: jendela tidak boleh membaca isi berkas lewat fetch (CSP).
 const peaksCache = new Map<string, Float32Array | null>();
-const peaksInflight = new Map<string, Promise<Float32Array | null>>();
+const peaksInflight = new Map<string, Promise<Float32Array | null | undefined>>();
 const WAVEFORM_DELAY_MS = 900;
 
-function loadPeaks(filePath: string): Promise<Float32Array | null> {
+/** undefined: Rust berhenti menghitung karena lagu lain sempat diminta. */
+function requestPeaks(filePath: string): Promise<Float32Array | null | undefined> {
   let loading = peaksInflight.get(filePath);
   if (!loading) {
     loading = invoke<number[]>("waveform_peaks", { path: filePath })
-      .then(p => Float32Array.from(p), () => null)
+      .then(p => Float32Array.from(p), error => (error === "dibatalkan" ? undefined : null))
       .then(peaks => {
-        peaksCache.set(filePath, peaks);
+        if (peaks !== undefined) peaksCache.set(filePath, peaks);
         peaksInflight.delete(filePath);
         return peaks;
       });
     peaksInflight.set(filePath, loading);
   }
   return loading;
+}
+
+/** Lagu yang masih dibutuhkan diminta lagi kalau hitungannya sempat dihentikan. */
+async function loadPeaks(filePath: string, stale: () => boolean): Promise<Float32Array | null> {
+  while (!stale()) {
+    const peaks = await requestPeaks(filePath);
+    if (peaks !== undefined) return peaks;
+  }
+  return null;
 }
 
 function peaksToBars(peaks: Float32Array, barCount: number): Float32Array {
@@ -70,7 +80,7 @@ export async function getWaveBars(filePath: string, count: number, signal?: Abor
     if (signal?.aborted) return null;
   }
   let peaks = peaksCache.get(filePath);
-  if (peaks === undefined) peaks = await loadPeaks(filePath);
+  if (peaks === undefined) peaks = await loadPeaks(filePath, () => !!signal?.aborted);
   return peaks && Array.from(peaksToBars(peaks, count), v => Math.round(v * 100));
 }
 
@@ -135,7 +145,7 @@ export default function WaveformSeekbar({
     setLoading(true);
     let cancelled = false;
     const timer = setTimeout(() => {
-      loadPeaks(filePath).then(p => { if (!cancelled) finish(p); });
+      loadPeaks(filePath, () => cancelled).then(p => { if (!cancelled) finish(p); });
     }, WAVEFORM_DELAY_MS);
 
     return () => { cancelled = true; clearTimeout(timer); };

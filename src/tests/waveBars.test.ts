@@ -18,4 +18,16 @@ describe("getWaveBars", () => {
     invoke.mockRejectedValue("rusak");
     expect(await getWaveBars("C:/b.opus", 4)).toBeNull();
   });
+  it("hitungan yang dihentikan diminta lagi selama lagunya masih dibutuhkan", async () => {
+    invoke.mockRejectedValueOnce("dibatalkan").mockResolvedValue([0.2, 0.4]);
+    expect(await getWaveBars("C:/c.flac", 2)).toEqual([50, 100]);
+  });
+  it("hitungan yang dihentikan tidak diingat sebagai lagu tanpa waveform", async () => {
+    const skipped = new AbortController();
+    invoke.mockImplementationOnce(async () => { skipped.abort(); throw "dibatalkan"; });
+    expect(await getWaveBars("C:/d.flac", 2, skipped.signal)).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(1);
+    invoke.mockResolvedValue([0.2, 0.4]);
+    expect(await getWaveBars("C:/d.flac", 2)).toEqual([50, 100]);
+  });
 });
