@@ -21,7 +21,7 @@ describe("qualityText", () => {
 });
 
 describe("buildState", () => {
-  const base = { position: 97.24, duration: 246, rate: 1, playing: true, volume: 64.6, obi: "#94483f" };
+  const base = { position: 97.24, duration: 246, rate: 1, playing: true, volume: 64.6, obi: "#94483f", shuffle: "off", repeat: "all_stop" } as const;
 
   it("mengirim null kalau belum ada lagu", () => {
     expect(buildState({ ...base, song: null }).song).toBeNull();
@@ -33,6 +33,19 @@ describe("buildState", () => {
   it("membulatkan volume dan memakai durasi lagu kalau pemutar belum tahu", () => {
     const s = buildState({ ...base, song: song(), duration: NaN, position: NaN });
     expect(s).toMatchObject({ volume: 65, dur: 215, pos: 0, playing: true, rate: 1, obi: "#94483f" });
+  });
+});
+
+describe("acak dan ulangi", () => {
+  const state = (shuffle: any, repeat: any) => {
+    const s = buildState({ song: null, position: 0, duration: 0, rate: 1, playing: false, volume: 0, obi: null, shuffle, repeat });
+    return [s.shuffle, s.repeat];
+  };
+  it("dikirim seperti yang terlihat di tombol desktop", () => {
+    expect(state("off", "all_stop")).toEqual([false, "off"]);
+    expect(state("all", "repeat_all")).toEqual([true, "all"]);
+    expect(state("songs", "repeat_category")).toEqual([true, "all"]);
+    expect(state("off", "repeat_one")).toEqual([false, "one"]);
   });
 });
 

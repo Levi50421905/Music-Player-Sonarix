@@ -14,6 +14,7 @@ const WAVE_BARS = 52;
 const RESEND_MS = 5000;
 /** Lompatan posisi yang lebih besar dari ini berarti lagu digeser, bukan berjalan biasa. */
 const JUMP_SEC = 1.5;
+const REPEAT = { off: "all_stop", all: "repeat_all", one: "repeat_one" } as const;
 
 interface Handlers {
   playPause(): void | Promise<void>;
@@ -36,6 +37,8 @@ type Setting =
 type Command =
   | { t: "play" | "pause" | "next" | "prev" }
   | { t: "volume" | "seek"; value: number }
+  | { t: "shuffle"; value: boolean }
+  | { t: "repeat"; value: keyof typeof REPEAT }
   | { t: "set"; value: Setting };
 
 function applySetting(s: Setting, h: Handlers) {
@@ -74,6 +77,9 @@ function runCommand(c: Command, h: Handlers) {
       audioEngine.seek(length > 0 ? Math.min(c.value, length) : c.value);
       break;
     }
+    // Menyalakan ulang acak yang sudah nyala akan mengocok ulang antrean.
+    case "shuffle": if ((p.shuffleMode !== "off") !== c.value) p.setShuffleMode(c.value ? "all" : "off"); break;
+    case "repeat": p.setRepeatMode(REPEAT[c.value]); break;
     case "set": applySetting(c.value, h); break;
   }
 }
@@ -96,6 +102,8 @@ export function useRemoteBridge(handlers: Handlers) {
       playing: p.isPlaying,
       volume: p.volume,
       obi: obi.current && obi.current.id === p.currentSong?.id ? obi.current.color : null,
+      shuffle: p.shuffleMode,
+      repeat: p.repeatMode,
     }));
   }).current;
 
@@ -126,7 +134,7 @@ export function useRemoteBridge(handlers: Handlers) {
     const unsubscribe = usePlayerStore.subscribe((s, prev) => {
       if (
         s.currentSong !== prev.currentSong || s.isPlaying !== prev.isPlaying ||
-        s.volume !== prev.volume || Math.abs(s.currentTime - prev.currentTime) > JUMP_SEC
+        s.volume !== prev.volume || s.shuffleMode !== prev.shuffleMode || s.repeatMode !== prev.repeatMode || Math.abs(s.currentTime - prev.currentTime) > JUMP_SEC
       ) publishState();
     });
     const timer = setInterval(() => { if (usePlayerStore.getState().isPlaying) publishState(); }, RESEND_MS);

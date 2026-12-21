@@ -14,6 +14,8 @@ pub enum Command {
     Prev,
     Volume(u8),
     Seek(f64),
+    Shuffle(bool),
+    Repeat(String),
     Set(Setting),
 }
 
@@ -81,6 +83,11 @@ pub fn parse(text: &str) -> Result<ClientMsg, ParseError> {
         "prev" => Command::Prev,
         "volume" => Command::Volume(up_to(value, 100)?),
         "seek" => Command::Seek(value.as_f64().filter(|s| s.is_finite() && *s >= 0.0).ok_or(Invalid)?),
+        "shuffle" => Command::Shuffle(value.as_bool().ok_or(Invalid)?),
+        "repeat" => match value.as_str() {
+            Some(mode @ ("off" | "all" | "one")) => Command::Repeat(mode.into()),
+            _ => return Err(Invalid),
+        },
         "set" => Command::Set(setting(msg["key"].as_str().ok_or(Invalid)?, value)?),
         _ => return Err(Invalid),
     };
@@ -149,6 +156,10 @@ mod tests {
         assert_eq!(cmd(r#"{"v":1,"t":"volume","value":0}"#), Ok(Command::Volume(0)));
         assert_eq!(cmd(r#"{"v":1,"t":"volume","value":100}"#), Ok(Command::Volume(100)));
         assert_eq!(cmd(r#"{"v":1,"t":"seek","value":12.5}"#), Ok(Command::Seek(12.5)));
+        assert_eq!(cmd(r#"{"v":1,"t":"shuffle","value":true}"#), Ok(Command::Shuffle(true)));
+        for mode in ["off", "all", "one"] {
+            assert_eq!(cmd(&format!(r#"{{"v":1,"t":"repeat","value":"{mode}"}}"#)), Ok(Command::Repeat(mode.into())));
+        }
     }
 
     #[test]
@@ -189,6 +200,9 @@ mod tests {
             r#"{"v":1,"t":"volume","value":-1}"#,
             r#"{"v":1,"t":"volume","value":"30"}"#,
             r#"{"v":1,"t":"seek","value":-1}"#,
+            r#"{"v":1,"t":"shuffle"}"#,
+            r#"{"v":1,"t":"shuffle","value":"on"}"#,
+            r#"{"v":1,"t":"repeat","value":"repeat_all"}"#,
             r#"{"v":1,"t":"set","key":"crossfade","value":11}"#,
             r#"{"v":1,"t":"set","key":"sleep","value":20}"#,
             r#"{"v":1,"t":"set","key":"theme","value":"dark"}"#,
@@ -206,6 +220,8 @@ mod tests {
         let json = |c: Command| serde_json::to_string(&c).unwrap();
         assert_eq!(json(Command::Play), r#"{"t":"play"}"#);
         assert_eq!(json(Command::Volume(30)), r#"{"t":"volume","value":30}"#);
+        assert_eq!(json(Command::Shuffle(false)), r#"{"t":"shuffle","value":false}"#);
+        assert_eq!(json(Command::Repeat("one".into())), r#"{"t":"repeat","value":"one"}"#);
         assert_eq!(
             json(Command::Set(Setting::Sleep(Sleep::Minutes(15)))),
             r#"{"t":"set","value":{"key":"sleep","value":15}}"#

@@ -1,5 +1,6 @@
 /** Pesan untuk Sonarix di HP. Bentuknya mengikuti docs/rencana-remote.md di repo Sonarix-Android. */
 import type { Song } from "./db";
+import type { RepeatMode, ShuffleMode } from "../store";
 import type { SleepTimerState } from "../components/Player/SleepTimer";
 import { effectiveBitrateKbps, getQualityFromSong } from "./audioQuality";
 import { toObiColor } from "./dynamicTheme";
@@ -13,6 +14,8 @@ export interface PlayerSnapshot {
   playing: boolean;
   volume: number;
   obi: string | null;
+  shuffle: ShuffleMode;
+  repeat: RepeatMode;
 }
 
 export interface SettingsSnapshot {
@@ -51,6 +54,8 @@ export function buildState(p: PlayerSnapshot) {
     playing: p.playing,
     volume: Math.round(p.volume),
     obi: p.obi,
+    shuffle: p.shuffle !== "off",
+    repeat: p.repeat === "repeat_one" ? "one" : p.repeat === "repeat_all" || p.repeat === "repeat_category" ? "all" : "off",
   };
 }
 

@@ -56,7 +56,7 @@ describe("useRemoteBridge", () => {
     tauri.sent.length = 0;
     media.cover.mockReset().mockResolvedValue({ jpg: null, obi: null });
     media.bars.mockReset().mockResolvedValue(null);
-    usePlayerStore.setState({ currentSong: lagu(1), isPlaying: false, volume: 80 });
+    usePlayerStore.setState({ currentSong: lagu(1), isPlaying: false, volume: 80, shuffleMode: "off", repeatMode: "all_stop" });
     useSettingsStore.setState({ eqPreset: "Flat", eqGains: EQ_PRESETS.Flat } as any);
   });
   afterEach(() => { vi.restoreAllMocks(); });
@@ -85,6 +85,24 @@ describe("useRemoteBridge", () => {
     expect(h.prev).toHaveBeenCalledTimes(1);
     expect(usePlayerStore.getState().volume).toBe(1);
     expect(seek.mock.calls).toEqual([[30], [200]]);
+    view.unmount();
+  });
+
+  it("acak dan ulangi mengikuti nilai dari HP dan langsung dikabarkan balik", async () => {
+    const setShuffle = vi.spyOn(usePlayerStore.getState(), "setShuffleMode");
+    const { view } = await mount();
+    await send({ t: "shuffle", value: true });
+    expect(usePlayerStore.getState().shuffleMode).toBe("all");
+    expect(sent("state").at(-1)).toMatchObject({ shuffle: true, repeat: "off" });
+    await send({ t: "shuffle", value: true });
+    expect(setShuffle).toHaveBeenCalledTimes(1);
+    for (const [value, mode] of [["all", "repeat_all"], ["one", "repeat_one"], ["off", "all_stop"]]) {
+      await send({ t: "repeat", value });
+      expect(usePlayerStore.getState().repeatMode).toBe(mode);
+      expect(sent("state").at(-1).repeat).toBe(value);
+    }
+    await send({ t: "shuffle", value: false });
+    expect(usePlayerStore.getState().shuffleMode).toBe("off");
     view.unmount();
   });
 
