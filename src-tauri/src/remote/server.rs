@@ -23,7 +23,28 @@ const LOGIN_TIME: Duration = Duration::from_secs(10);
 /// Tanpa kiriman berkala, HP yang hilang dari jaringan saat lagu dijeda tetap terlihat tersambung.
 const PING_EVERY: Duration = Duration::from_secs(20);
 
+/// Saat sinyal hilang sebentar, ketukan menumpuk di HP lalu sampai sekaligus. Yang selambat ini dibuang.
+const TOO_LATE_MS: i64 = 2000;
+
 type Socket = WebSocketStream<TcpStream>;
+
+/// Keterlambatan pesan. Jam HP dan PC tidak sama, jadi yang dibandingkan adalah selisihnya
+/// dengan pesan yang paling cepat sampai di sambungan ini.
+struct Delay {
+    start: Instant,
+    fastest: Option<i64>,
+}
+
+impl Delay {
+    /// HP versi lama tidak mengirim jamnya, jadi perintahnya selalu diterima.
+    fn too_late(&mut self, sent_at: Option<i64>) -> bool {
+        let Some(at) = sent_at else { return false };
+        let gap = (self.start.elapsed().as_millis() as i64).saturating_sub(at);
+        let fastest = self.fastest.map_or(gap, |f| f.min(gap));
+        self.fastest = Some(fastest);
+        gap.saturating_sub(fastest) > TOO_LATE_MS
+    }
+}
 
 /// Urutan ini juga urutan kirim saat HP baru masuk.
 pub const KINDS: [&str; 4] = ["state", "settings", "cover", "wave"];
@@ -266,7 +287,7 @@ async fn deny(ws: &mut Socket, reason: &str) {
 async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
     let shared = &place.shared;
     let _ = stream.set_nodelay(true);
-    let Ok(Some((mut ws, device))) = tokio::time::timeout(LOGIN_TIME, login(place, stream, ip)).await else {
+    let Ok(Some((mut ws, device, mut delay))) = tokio::time::timeout(LOGIN_TIME, login(place, stream, ip)).await else {
         return;
     };
     // Terdaftar sebelum "ok" dikirim, supaya HP yang dihapus tepat saat masuk tetap terputus.
@@ -287,7 +308,9 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
     let [state, settings, cover, wave] = &mut feeds;
     let mut ping = tokio::time::interval(PING_EVERY);
     loop {
+        // Urutannya tetap: HP membuang cover dan waveform dari lagu yang belum dikenalnya.
         let out = tokio::select! {
+            biased;
             _ = kicked.changed() => {
                 let why = *kicked.borrow();
                 match why {
@@ -299,8 +322,15 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
             incoming = ws.next() => {
                 match incoming {
                     Some(Ok(Message::Text(t))) => {
+                        let late = delay.too_late(protocol::sent_at(&t));
                         if let Ok(ClientMsg::Cmd(c)) = protocol::parse(&t) {
-                            (shared.setup.sink)(Event::Command(c));
+                            if late {
+                                // HP sudah menampilkan hasil perintahnya, jadi perlu dikembalikan ke keadaan sebenarnya.
+                                state.mark_changed();
+                                settings.mark_changed();
+                            } else {
+                                (shared.setup.sink)(Event::Command(c));
+                            }
                         }
                     }
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
@@ -320,8 +350,8 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
     }
 }
 
-/// Sambungan dan id HP kalau lolos. `None` berarti sudah ditolak.
-async fn login(place: &Place, stream: TcpStream, ip: IpAddr) -> Option<(Socket, String)> {
+/// Sambungan, id HP, dan acuan jamnya kalau lolos. `None` berarti sudah ditolak.
+async fn login(place: &Place, stream: TcpStream, ip: IpAddr) -> Option<(Socket, String, Delay)> {
     let shared = &place.shared;
     // Hanya browser yang mengirim Origin. Halaman web tidak boleh mencoba menyambung.
     #[allow(clippy::result_large_err)]
@@ -374,7 +404,9 @@ async fn login(place: &Place, stream: TcpStream, ip: IpAddr) -> Option<(Socket, 
         };
         if ok {
             lock(&shared.guard).clear(ip);
-            return Some((ws, device));
+            let mut delay = Delay { start: Instant::now(), fastest: None };
+            delay.too_late(protocol::sent_at(&text));
+            return Some((ws, device, delay));
         }
         lock(&shared.guard).fail(ip, Instant::now());
         deny(&mut ws, reason).await;
@@ -496,6 +528,40 @@ mod tests {
         drop(ws);
         let (_ws, answer) = login(&pc, "hp1", &key).await;
         assert_eq!(answer, json!({"v":1,"t":"ok"}));
+    }
+
+    #[tokio::test]
+    async fn lagu_selalu_dikirim_sebelum_cover_dan_waveformnya() {
+        let pc = pc().await;
+        let (mut ws, _key) = pair(&pc, "hp1").await;
+        for id in 0..60 {
+            pc.latest.publish("wave", json!({"id": id})).unwrap();
+            pc.latest.publish("cover", json!({"id": id})).unwrap();
+            pc.latest.publish("state", json!({"id": id})).unwrap();
+            let mut order = Vec::new();
+            for _ in 0..3 {
+                order.push(read(&mut ws).await.unwrap()["t"].as_str().unwrap().to_string());
+            }
+            assert_eq!(order, ["state", "cover", "wave"], "lagu {id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn perintah_yang_tertahan_di_jaringan_dibuang() {
+        let mut pc = pc().await;
+        pc.latest.publish("state", json!({"volume": 30})).unwrap();
+        let code = pc.server.new_code();
+        let (mut ws, nonce) = open(&pc).await;
+        let mac = auth::mac(&code, "pair", &nonce, "hp1").unwrap();
+        write(&mut ws, json!({"v":1,"t":"pair","device":"hp1","name":"A56","mac":mac,"at":100_000})).await;
+        assert_eq!(read(&mut ws).await.unwrap()["t"], "ok");
+        assert_eq!(read(&mut ws).await.unwrap()["volume"], 30);
+        // Ditekan 8 detik sebelum sampai.
+        write(&mut ws, json!({"v":1,"t":"next","at":92_000})).await;
+        // HP menampilkan hasil perintahnya lebih dulu, jadi keadaan sebenarnya dikirim lagi.
+        assert_eq!(read(&mut ws).await.unwrap()["volume"], 30);
+        write(&mut ws, json!({"v":1,"t":"pause","at":100_050})).await;
+        assert_eq!(next_command(&mut pc).await, Command::Pause);
     }
 
     #[tokio::test]

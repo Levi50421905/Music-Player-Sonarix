@@ -94,6 +94,11 @@ pub fn parse(text: &str) -> Result<ClientMsg, ParseError> {
     Ok(ClientMsg::Cmd(command))
 }
 
+/// Jam HP, dalam milidetik, saat pesan ini dikirim.
+pub fn sent_at(text: &str) -> Option<i64> {
+    serde_json::from_str::<Value>(text).ok()?["at"].as_i64()
+}
+
 fn setting(key: &str, value: &Value) -> Result<Setting, ParseError> {
     use ParseError::Invalid;
     Ok(match key {
