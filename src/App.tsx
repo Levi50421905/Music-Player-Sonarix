@@ -583,9 +583,7 @@ useEffect(() => {
     for (const s of songs) if (s.format?.toUpperCase() === "ALAC") markNeedsDecode(s.path);
   }, [songs]);
 
-  usePlaybackPersist({
-    isLibraryReady: !isLoading && songs.length > 0,
-  });
+  usePlaybackPersist();
 
   const maybeRecordPlay = useCallback(async (song: Song) => {
     if (playCountedRef.current) return;

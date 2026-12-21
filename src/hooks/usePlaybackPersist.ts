@@ -19,7 +19,13 @@ interface SavedPosition {
   savedAt:  number;
 }
 
+/** Posisi dari sesi sebelumnya. Hanya untuk pemutaran pertama sejak aplikasi dibuka. */
 let pendingSeek: SavedPosition | null = null;
+
+const isCurrent = (saved: SavedPosition) => {
+  const song = usePlayerStore.getState().currentSong;
+  return !!song && (song.id === saved.songId || song.path === saved.songPath);
+};
 
 export function savePlaybackPosition(song: Song, time: number): void {
   if (!song || time < MIN_TIME) return;
@@ -61,13 +67,13 @@ function saveNowFromEngine(): void {
   if (currentSong && t >= MIN_TIME) savePlaybackPosition(currentSong, t);
 }
 
-function seekWhenReady(targetSec: number, maxAttempts = 20): Promise<void> {
+/** Berhenti menunggu kalau lagunya sudah diganti. */
+function seekWhenReady(saved: SavedPosition, maxAttempts = 20): Promise<void> {
   return new Promise((resolve) => {
-    if (targetSec <= 0) { resolve(); return; }
-
     const trySeek = () => {
+      if (!isCurrent(saved)) { resolve(); return true; }
       if (audioEngine.duration > 0) {
-        audioEngine.seek(Math.min(targetSec, audioEngine.duration - 1));
+        audioEngine.seek(Math.min(saved.time, audioEngine.duration - 1));
         resolve();
         return true;
       }
@@ -87,19 +93,12 @@ function seekWhenReady(targetSec: number, maxAttempts = 20): Promise<void> {
   });
 }
 
-/** Called from playSong when user manually plays — fallback if session restore missed seek. */
-export function consumePlaybackSeek(song: Song): number | null {
-  if (!pendingSeek) return null;
-  if (pendingSeek.songId !== song.id) return null;
-  const t = pendingSeek.time;
-  pendingSeek = null;
-  return t;
-}
-
+/** Dipanggil setiap lagu mulai diputar. Lagu apa pun yang diputar menghanguskan posisi tersimpan. */
 export function applyPendingSeek(song: Song): void {
-  const target = consumePlaybackSeek(song);
-  if (target && target > 0) {
-    setTimeout(() => { seekWhenReady(target); }, 400);
+  const saved = pendingSeek;
+  pendingSeek = null;
+  if (saved && (saved.songId === song.id || saved.songPath === song.path)) {
+    setTimeout(() => { seekWhenReady(saved); }, 400);
   }
 }
 
@@ -113,23 +112,20 @@ export async function restorePlaybackSession(
   if (!currentSong?.path) return;
 
   const saved = loadPlaybackPosition();
-  const seekTo =
-    saved && saved.songId === currentSong.id ? saved.time :
-    saved && saved.songPath === currentSong.path ? saved.time : 0;
-
-  if (saved && saved.songId !== currentSong.id && saved.songPath !== currentSong.path) {
-    clearSavedPlayback();
-  }
+  if (saved && !isCurrent(saved)) clearSavedPlayback();
+  else pendingSeek = saved;
 
   try {
     const ok = await audioEngine.prepare(currentSong.path);
-    if (!ok) return;
+    if (!ok || usePlayerStore.getState().currentSong?.id !== currentSong.id) return;
 
     const { resumeBehavior } = useSettingsStore.getState() as { resumeBehavior?: "auto_play" | "paused" };
     setIsPlaying(resumeBehavior === "auto_play");
 
-    if (seekTo >= MIN_TIME) {
-      await seekWhenReady(seekTo);
+    if (pendingSeek) {
+      const target = pendingSeek;
+      pendingSeek = null;
+      await seekWhenReady(target);
       const t = audioEngine.currentTime;
       const d = audioEngine.duration;
       setCurrentTime(t);
@@ -137,7 +133,6 @@ export async function restorePlaybackSession(
         setDuration(d);
         setProgress((t / d) * 100);
       }
-      pendingSeek = null;
       if (resumeBehavior === "auto_play") {
         audioEngine.resume();
       }
@@ -154,13 +149,8 @@ export async function restorePlaybackSession(
   }
 }
 
-interface Props {
-  isLibraryReady: boolean;
-}
-
-export function usePlaybackPersist({ isLibraryReady }: Props) {
-  const timerRef       = useRef<ReturnType<typeof setInterval> | null>(null);
-  const sessionRestored = useRef(false);
+export function usePlaybackPersist() {
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     timerRef.current = setInterval(saveNowFromEngine, SAVE_EVERY);
@@ -205,16 +195,4 @@ export function usePlaybackPersist({ isLibraryReady }: Props) {
     };
   }, []);
 
-  // Stash pending seek for playSong fallback
-  useEffect(() => {
-    if (!isLibraryReady || sessionRestored.current) return;
-    const saved = loadPlaybackPosition();
-    if (!saved) return;
-    const { currentSong } = usePlayerStore.getState();
-    if (currentSong && (currentSong.id === saved.songId || currentSong.path === saved.songPath)) {
-      pendingSeek = saved;
-    }
-  }, [isLibraryReady]);
-
-  return { persistNow: savePlaybackPosition, clearSaved: clearSavedPlayback };
 }
