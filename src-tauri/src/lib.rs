@@ -210,6 +210,7 @@ pub fn run() {
                 });
             }
 
+            remote::commands::setup(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -233,6 +234,12 @@ pub fn run() {
             unblock_file,       // Windows Zone.Identifier
             write_audio_metadata,
             read_embedded_lyrics,
+            remote::commands::remote_status,
+            remote::commands::remote_set_enabled,
+            remote::commands::remote_set_name,
+            remote::commands::remote_new_code,
+            remote::commands::remote_remove_device,
+            remote::commands::remote_publish,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
