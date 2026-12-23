@@ -42,7 +42,7 @@ vi.mock("@tauri-apps/plugin-sql", () => ({
 
 import { useRemoteLibrary } from "../hooks/useRemoteLibrary";
 import { addToPlaylist, closeDb, createPlaylist, getDb, getSetting, removeFromPlaylist, reorderPlaylistSongs, setRating } from "../lib/db";
-import { readLibrary } from "../lib/remoteLibrary";
+import { markOf, readLibrary } from "../lib/remoteLibrary";
 import { useLibraryStore, usePlayerStore } from "../store";
 
 // Vite belum mengenal modul ini, jadi diminta langsung ke Node.
@@ -116,11 +116,11 @@ describe("bintang dan playlist dari HP", () => {
   it("playlist dibuat, diisi, diganti nama, dan dihapus", async () => {
     await send({ t: "list", value: { id: 0, name: "Pagi" } });
     const id = useLibraryStore.getState().playlists[0].id;
-    await send({ t: "songs", value: { id, total: 3, at: 0, songs: [5, 1, 99] } });
+    await send({ t: "songs", value: { id, songs: [5, 1, 99] } });
     expect(await songs(id), "lagu yang tidak ada dilewati").toEqual([5, 1]);
-    await send({ t: "songs", value: { id, total: 3, at: 0, songs: [1, 2, 5] } });
+    await send({ t: "songs", value: { id, songs: [1, 2, 5] } });
     expect(await songs(id)).toEqual([1, 2, 5]);
-    await send({ t: "songs", value: { id, total: 0, at: 0, songs: [] } });
+    await send({ t: "songs", value: { id, songs: [] } });
     expect(await songs(id)).toEqual([]);
     await send({ t: "list", value: { id, name: "Subuh" } });
     expect(useLibraryStore.getState().playlists.map(p => p.name)).toEqual(["Subuh"]);
@@ -128,23 +128,25 @@ describe("bintang dan playlist dari HP", () => {
     expect(useLibraryStore.getState().playlists).toEqual([]);
   });
 
-  it("isi playlist yang belum lengkap tidak dipakai", async () => {
+  it("isi playlist yang dihitung HP dari keadaan lama tidak dipakai", async () => {
     const db = await getDb();
     const id = await createPlaylist(db, "Malam");
     await addToPlaylist(db, id, 1);
-    const part = (at: number, list: number[], total = 4) => send({ t: "songs", value: { id, total, at, songs: list } });
-    await part(0, [2, 3]);
-    expect(await songs(id)).toEqual([1]);
-    // HP putus lalu tersambung lagi: potongan lama tidak disambung.
-    await send({ t: "library", value: "" });
-    await part(2, [4, 5]);
-    expect(await songs(id)).toEqual([1]);
-    await part(0, [2, 3]);
-    await part(3, [5]);
-    expect(await songs(id), "ada yang hilang di tengah").toEqual([1]);
-    await part(0, [2, 3]);
-    await part(2, [4, 5]);
-    expect(await songs(id)).toEqual([2, 3, 4, 5]);
+    // Sidik dari [1], sama dengan yang dihitung HP. Lagu 5 lalu ditambahkan di PC atau dari HP lain.
+    const was = 32;
+    await addToPlaylist(db, id, 5);
+    await send({ t: "songs", value: { id, was, songs: [1, 2] } });
+    expect(await songs(id), "lagu 5 tidak hilang").toEqual([1, 5]);
+    expect(env.copies, "tidak ada yang berubah").toEqual([]);
+    expect(markOf([1])).toBe(was);
+    await send({ t: "songs", value: { id, was: markOf([1, 5]), songs: [1, 5, 2] } });
+    expect(await songs(id)).toEqual([1, 5, 2]);
+    await send({ t: "songs", value: { id, was: null, songs: [2] } });
+    expect(await songs(id), "HP versi lama tidak mengirim sidik").toEqual([2]);
+  });
+
+  it("sidik playlist sama dengan hitungan HP", () => {
+    expect([markOf([]), markOf([1, 5]), markOf([2147483647, 791, 3, 88, 12345678])]).toEqual([1, 997, -2083862048]);
   });
 
   it("database disalin sekali sebelum perubahan pertama", async () => {
@@ -193,6 +195,18 @@ describe("bintang dan playlist dari HP", () => {
     await removeFromPlaylist(db, 99, 1);
     await wait();
     expect(env.sent, "tidak ada yang berubah").toHaveLength(2);
+  });
+
+  it("perubahan dari satu HP dikabarkan ke HP lain", async () => {
+    await send({ t: "library", value: "" });
+    await send({ t: "stars", value: [[1, 4]] });
+    await wait();
+    expect(env.sent, "HP pengirimnya putus sebelum memastikan").toHaveLength(2);
+    expect(Object.keys(last())).toEqual(["rev"]);
+    await send({ t: "stars", value: [[2, 4]] });
+    await send({ t: "library", value: "a1" });
+    await wait();
+    expect(env.sent, "jawaban untuk pengirimnya sudah sampai ke semua HP").toHaveLength(3);
   });
 
   it("perintah pemutar diabaikan", async () => {

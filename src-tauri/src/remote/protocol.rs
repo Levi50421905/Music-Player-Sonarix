@@ -24,8 +24,8 @@ pub enum Command {
     /// `id` 0 membuat playlist baru.
     List { id: i64, name: String },
     Drop(i64),
-    /// Sepotong isi playlist, mulai dari urutan `at` dari `total` lagu.
-    Songs { id: i64, total: usize, at: usize, songs: Vec<i64> },
+    /// Sepotong isi playlist, mulai dari urutan `at` dari `total` lagu. `was`: sidik isi yang dilihat HP sebelum mengubahnya.
+    Songs { id: i64, total: usize, at: usize, was: Option<i64>, songs: Vec<i64> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -168,7 +168,8 @@ fn songs(msg: &Value) -> Result<Command, ParseError> {
     if at + songs.len() > total || (songs.is_empty() && total > 0) {
         return Err(Invalid);
     }
-    Ok(Command::Songs { id: row_id(&msg["id"])?, total, at, songs: songs.iter().map(row_id).collect::<Result<_, _>>()? })
+    let songs = songs.iter().map(row_id).collect::<Result<_, _>>()?;
+    Ok(Command::Songs { id: row_id(&msg["id"])?, total, at, was: msg["was"].as_i64(), songs })
 }
 
 fn up_to(value: &Value, max: u8) -> Result<u8, ParseError> {
@@ -279,12 +280,12 @@ mod tests {
         assert_eq!(cmd(r#"{"v":1,"t":"list","id":0,"name":" Malam "}"#), Ok(Command::List { id: 0, name: "Malam".into() }));
         assert_eq!(cmd(r#"{"v":1,"t":"drop","id":3}"#), Ok(Command::Drop(3)));
         assert_eq!(
-            cmd(r#"{"v":1,"t":"songs","id":3,"total":5,"from":3,"value":[9,4],"at":1797858425000}"#),
-            Ok(Command::Songs { id: 3, total: 5, at: 3, songs: vec![9, 4] })
+            cmd(r#"{"v":1,"t":"songs","id":3,"total":5,"from":3,"was":-7,"value":[9,4],"at":1797858425000}"#),
+            Ok(Command::Songs { id: 3, total: 5, at: 3, was: Some(-7), songs: vec![9, 4] })
         );
         assert_eq!(
             cmd(r#"{"v":1,"t":"songs","id":3,"total":0,"from":0,"value":[]}"#),
-            Ok(Command::Songs { id: 3, total: 0, at: 0, songs: vec![] }),
+            Ok(Command::Songs { id: 3, total: 0, at: 0, was: None, songs: vec![] }),
             "playlist yang dikosongkan"
         );
     }
@@ -332,8 +333,8 @@ mod tests {
         assert_eq!(json(Command::Stars(vec![(7, 5)])), r#"{"t":"stars","value":[[7,5]]}"#);
         assert_eq!(json(Command::List { id: 0, name: "Malam".into() }), r#"{"t":"list","value":{"id":0,"name":"Malam"}}"#);
         assert_eq!(
-            json(Command::Songs { id: 3, total: 1, at: 0, songs: vec![9] }),
-            r#"{"t":"songs","value":{"id":3,"total":1,"at":0,"songs":[9]}}"#
+            json(Command::Songs { id: 3, total: 1, at: 0, was: Some(5), songs: vec![9] }),
+            r#"{"t":"songs","value":{"id":3,"total":1,"at":0,"was":5,"songs":[9]}}"#
         );
 
         assert_eq!(json(Command::Play), r#"{"t":"play"}"#);

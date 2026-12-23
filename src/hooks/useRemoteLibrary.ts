@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getAllSongs, getDb, getPlaylists } from "../lib/db";
 import { libraryChanged, onLibraryChange } from "../lib/libraryChanges";
-import { LibraryChanges, readLibrary, type LibraryChange } from "../lib/remoteLibrary";
+import { readLibrary, runChange, type LibraryChange } from "../lib/remoteLibrary";
 import { useLibraryStore, usePlayerStore } from "../store";
 
 /** Beberapa perubahan beruntun di PC cukup dikabarkan sekali. */
@@ -32,7 +32,6 @@ export function useRemoteLibrary() {
     /** Sidik isi yang terakhir disebut ke HP. null: belum ada HP yang meminta. */
     let told: string | null = null;
     let work = Promise.resolve();
-    const changes = new LibraryChanges();
 
     const publish = (data: object) => invoke("remote_publish", { kind: "library", data });
     /** `re` membuat HP tahu bahwa semua yang dikirimnya sebelum permintaan itu sudah termasuk. */
@@ -54,12 +53,13 @@ export function useRemoteLibrary() {
     const handle = (m: Message) => {
       if (!KINDS.includes(m.t)) return;
       next(async () => {
-        if (m.t === "library") { changes.reset(); await answer(m.value); }
-        else if (await changes.run(await getDb(), m as LibraryChange)) { await show(); libraryChanged("remote"); }
+        if (m.t === "library") await answer(m.value);
+        else if (await runChange(await getDb(), m as LibraryChange)) { await show(); libraryChanged("remote"); }
       });
     };
-    const forget = onLibraryChange(from => {
-      if (from !== "here" || told === null) return;
+    // Juga untuk perubahan dari HP: HP lain perlu tahu, dan pengirimnya bisa putus sebelum bertanya lagi.
+    const forget = onLibraryChange(() => {
+      if (told === null) return;
       clearTimeout(timer);
       timer = setTimeout(() => next(announce), QUIET_MS);
     });

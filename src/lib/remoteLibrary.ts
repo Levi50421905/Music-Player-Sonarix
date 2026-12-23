@@ -11,7 +11,7 @@ export type LibraryChange =
   | { t: "stars"; value: [number, number][] }
   | { t: "list"; value: { id: number; name: string } }
   | { t: "drop"; value: number }
-  | { t: "songs"; value: { id: number; total: number; at: number; songs: number[] } };
+  | { t: "songs"; value: { id: number; was: number | null; songs: number[] } };
 
 const BACKUP_KEY = "remote_sync_backup";
 
@@ -50,6 +50,11 @@ export async function readLibrary(db: Database): Promise<RemoteLibrary> {
   return { rev: hash(JSON.stringify(content)), ...content };
 }
 
+async function playlistSongs(db: Database, id: number): Promise<number[]> {
+  const rows = await db.select<{ song_id: number }[]>("SELECT song_id FROM playlist_songs WHERE playlist_id = $1 ORDER BY position, song_id", [id]);
+  return rows.map(r => r.song_id);
+}
+
 /** Salinan database sebelum HP mengubah apa pun untuk pertama kali. Gagal berarti perubahannya tidak boleh dijalankan. */
 async function backupOnce(db: Database): Promise<void> {
   if (await getSetting(db, BACKUP_KEY)) return;
@@ -59,36 +64,28 @@ async function backupOnce(db: Database): Promise<void> {
   await setSetting(db, BACKUP_KEY, copy);
 }
 
-/** Menjalankan perubahan dari HP. Isi playlist datang sepotong-sepotong dan baru dipakai setelah lengkap. */
-export class LibraryChanges {
-  private pending: { id: number; total: number; songs: number[] } | null = null;
+/** Sidik isi satu playlist. HP menghitungnya dengan cara yang sama. */
+export const markOf = (songs: number[]): number => songs.reduce((h, id) => (Math.imul(h, 31) + id) | 0, 1);
 
-  /** HP tersambung lagi: potongan yang belum lengkap tidak akan dilanjutkan. */
-  reset() { this.pending = null; }
-
-  /** false kalau belum ada yang berubah, karena masih menunggu potongan berikutnya. */
-  async run(db: Database, change: LibraryChange): Promise<boolean> {
-    if (change.t === "songs") {
-      const { id, total, at, songs } = change.value;
-      if (at === 0) this.pending = { id, total, songs: [] };
-      const p = this.pending;
-      if (!p || p.id !== id || p.total !== total || p.songs.length !== at) { this.pending = null; return false; }
-      p.songs.push(...songs);
-      if (p.songs.length < total) return false;
-      this.pending = null;
-      await backupOnce(db);
-      await setPlaylistSongs(db, id, p.songs);
-      return true;
-    }
+/** Menjalankan perubahan dari HP. false kalau tidak ada yang diubah. */
+export async function runChange(db: Database, change: LibraryChange): Promise<boolean> {
+  if (change.t === "songs") {
+    // HP mengirim isi lengkapnya. Kalau playlistnya sudah berubah sejak HP melihatnya, perubahan itu akan hilang,
+    // jadi HP dibiarkan melihat isi yang baru dan mengirim lagi.
+    const { id, was, songs } = change.value;
+    if (was != null && was !== markOf(await playlistSongs(db, id))) return false;
     await backupOnce(db);
-    switch (change.t) {
-      case "stars": await setRatings(db, change.value); break;
-      case "list":
-        if (change.value.id === 0) await createPlaylist(db, change.value.name);
-        else await renamePlaylist(db, change.value.id, change.value.name);
-        break;
-      case "drop": await deletePlaylist(db, change.value); break;
-    }
+    await setPlaylistSongs(db, id, songs);
     return true;
   }
+  await backupOnce(db);
+  switch (change.t) {
+    case "stars": await setRatings(db, change.value); break;
+    case "list":
+      if (change.value.id === 0) await createPlaylist(db, change.value.name);
+      else await renamePlaylist(db, change.value.id, change.value.name);
+      break;
+    case "drop": await deletePlaylist(db, change.value); break;
+  }
+  return true;
 }

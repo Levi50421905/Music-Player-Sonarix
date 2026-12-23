@@ -197,6 +197,35 @@ async fn accept_loop(shared: Arc<Shared>, listener: TcpListener, mut stopped: wa
         });
     }
 }
+/// Isi playlist yang datang sepotong-sepotong. Tiap sambungan punya sendiri, supaya potongan dari dua HP tidak tercampur.
+#[derive(Default)]
+struct Parts {
+    id: i64,
+    total: usize,
+    songs: Vec<i64>,
+}
+
+impl Parts {
+    /// Perintah yang siap dijalankan. `None`: masih menunggu potongan berikutnya, atau ada yang hilang di tengah.
+    fn join(&mut self, command: Command) -> Option<Command> {
+        match command {
+            Command::Songs { id, total, at, was, songs } => {
+                let before = std::mem::take(self);
+                let mut all = if at == 0 { Vec::new() } else { before.songs };
+                if at > 0 && (before.id != id || before.total != total || all.len() != at) {
+                    return None;
+                }
+                all.extend(songs);
+                if all.len() < total {
+                    *self = Self { id, total, songs: all };
+                    return None;
+                }
+                Some(Command::Songs { id, total, at: 0, was, songs: all })
+            }
+            other => Some(other),
+        }
+    }
+}
 
 /// Satu tempat dari jatah sambungan, dikembalikan sendiri saat sambungan selesai.
 struct Place {
@@ -306,6 +335,7 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
         }
     }
     let [state, settings, cover, wave, library] = &mut feeds;
+    let mut parts = Parts::default();
     let mut ping = tokio::time::interval(PING_EVERY);
     loop {
         // Urutannya tetap: HP membuang cover dan waveform dari lagu yang belum dikenalnya.
@@ -328,7 +358,7 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
                                 // HP sudah menampilkan hasil perintahnya, jadi perlu dikembalikan ke keadaan sebenarnya.
                                 state.mark_changed();
                                 settings.mark_changed();
-                            } else {
+                            } else if let Some(c) = parts.join(c) {
                                 (shared.setup.sink)(Event::Command(c));
                             }
                         }
@@ -575,8 +605,49 @@ mod tests {
         assert_eq!(read(&mut ws).await.unwrap()["t"], "ok");
         write(&mut ws, json!({"v":1,"t":"stars","value":[[7,5]],"at":92_000})).await;
         assert_eq!(next_command(&mut pc).await, Command::Stars(vec![(7, 5)]));
+        write(&mut ws, json!({"v":1,"t":"songs","id":3,"total":3,"from":0,"value":[7],"at":100_050})).await;
         write(&mut ws, json!({"v":1,"t":"songs","id":3,"total":3,"from":1,"value":[9,4],"at":100_050})).await;
-        assert_eq!(next_command(&mut pc).await, Command::Songs { id: 3, total: 3, at: 1, songs: vec![9, 4] }, "jam HP bukan urutan lagu");
+        assert_eq!(next_command(&mut pc).await, whole(3, &[7, 9, 4]), "jam HP bukan urutan lagu");
+    }
+
+    fn whole(id: i64, songs: &[i64]) -> Command {
+        Command::Songs { id, total: songs.len(), at: 0, was: None, songs: songs.to_vec() }
+    }
+
+    fn part(from: usize, songs: &[i64]) -> Value {
+        json!({"v":1,"t":"songs","id":3,"total":4,"from":from,"value":songs})
+    }
+
+    #[tokio::test]
+    async fn isi_playlist_dari_dua_hp_tidak_tercampur() {
+        let mut pc = pc().await;
+        let (mut a, _) = pair(&pc, "hp1").await;
+        let (mut b, _) = pair(&pc, "hp2").await;
+        for (first, second) in [(part(0, &[1, 2]), part(0, &[5, 6])), (part(2, &[3, 4]), part(2, &[7, 8]))] {
+            write(&mut a, first).await;
+            write(&mut b, second).await;
+        }
+        let mut got = [next_command(&mut pc).await, next_command(&mut pc).await];
+        got.sort_by_key(|c| format!("{c:?}"));
+        assert_eq!(got, [whole(3, &[1, 2, 3, 4]), whole(3, &[5, 6, 7, 8])]);
+    }
+
+    #[tokio::test]
+    async fn isi_playlist_yang_tidak_lengkap_tidak_diteruskan() {
+        let mut pc = pc().await;
+        let (mut ws, key) = pair(&pc, "hp1").await;
+        write(&mut ws, part(0, &[1, 2])).await;
+        write(&mut ws, part(3, &[4])).await;
+        write(&mut ws, part(2, &[3, 4])).await;
+        write(&mut ws, part(0, &[1, 2])).await;
+        write(&mut ws, json!({"v":1,"t":"next"})).await;
+        assert_eq!(next_command(&mut pc).await, Command::Next, "ada yang hilang di tengah");
+        drop(ws);
+        let (mut ws, _) = login(&pc, "hp1", &key).await;
+        write(&mut ws, part(2, &[3, 4])).await;
+        write(&mut ws, part(0, &[8, 7])).await;
+        write(&mut ws, part(2, &[6, 5])).await;
+        assert_eq!(next_command(&mut pc).await, whole(3, &[8, 7, 6, 5]), "potongan dari sambungan lama tidak disambung");
     }
 
     #[tokio::test]
