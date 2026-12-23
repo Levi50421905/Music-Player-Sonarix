@@ -7,7 +7,7 @@ import { libraryChanged, onLibraryChange } from "../lib/libraryChanges";
 import { LibraryChanges, readLibrary, type LibraryChange } from "../lib/remoteLibrary";
 import { useLibraryStore, usePlayerStore } from "../store";
 
-/** HP mengirim beberapa perubahan sekaligus. Isi pustaka dikirim sekali, setelah yang terakhir. */
+/** Beberapa perubahan beruntun di PC cukup dikabarkan sekali. */
 const QUIET_MS = 500;
 
 type Message = { t: "library"; value: string } | LibraryChange | { t: "other" };
@@ -29,43 +29,40 @@ export function useRemoteLibrary() {
     let stopped = false;
     let stop: (() => void) | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    /** Isi terakhir yang dikirim. null: belum ada HP yang meminta. */
-    let sent: string | null = null;
+    /** Sidik isi yang terakhir disebut ke HP. null: belum ada HP yang meminta. */
+    let told: string | null = null;
     let work = Promise.resolve();
     const changes = new LibraryChanges();
 
-    const send = async (known: string) => {
-      const library = await readLibrary(await getDb());
-      sent = library.rev;
-      await invoke("remote_publish", { kind: "library", data: library.rev === known ? { rev: library.rev, same: true } : library });
+    const publish = (data: object) => invoke("remote_publish", { kind: "library", data });
+    /** `re` membuat HP tahu bahwa semua yang dikirimnya sebelum permintaan itu sudah termasuk. */
+    const answer = async (re: string) => {
+      const { rev, ...content } = await readLibrary(await getDb());
+      told = rev;
+      await publish(rev === re ? { re, rev } : { re, rev, ...content });
+    };
+    /** Kabar singkat. Isinya diminta HP kalau perlu. */
+    const announce = async () => {
+      const { rev } = await readLibrary(await getDb());
+      if (rev === told) return;
+      told = rev;
+      await publish({ rev });
     };
     /** Satu per satu, menurut urutan datangnya. Yang gagal tidak menghentikan yang berikutnya. */
     const next = (job: () => Promise<void>) => { work = work.then(() => (stopped ? undefined : job())).catch(e => console.warn("[remote] pustaka:", e)); };
-    const sendSoon = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => next(() => send(sent ?? "")), QUIET_MS);
-    };
 
     const handle = (m: Message) => {
       if (!KINDS.includes(m.t)) return;
-      if (m.t === "library") {
-        changes.reset();
-        clearTimeout(timer);
-        next(() => send(m.value));
-        return;
-      }
       next(async () => {
-        let done = true;
-        try {
-          done = await changes.run(await getDb(), m as LibraryChange);
-          if (done) { await show(); libraryChanged("remote"); }
-        } finally {
-          // Juga kalau gagal: HP menunggu jawaban untuk tahu apa yang benar-benar tersimpan.
-          if (done) sendSoon();
-        }
+        if (m.t === "library") { changes.reset(); await answer(m.value); }
+        else if (await changes.run(await getDb(), m as LibraryChange)) { await show(); libraryChanged("remote"); }
       });
     };
-    const forget = onLibraryChange(from => { if (from === "here" && sent !== null) sendSoon(); });
+    const forget = onLibraryChange(from => {
+      if (from !== "here" || told === null) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => next(announce), QUIET_MS);
+    });
     listen<Message>("remote:command", e => handle(e.payload)).then(s => { if (stopped) s(); else stop = s; }).catch(() => {});
     return () => { stopped = true; clearTimeout(timer); forget(); stop?.(); };
   }, []);

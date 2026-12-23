@@ -83,8 +83,10 @@ describe("bintang dan playlist dari HP", () => {
     expect(last().songs.slice(0, 2)).toEqual([[1, "1.flac", 101, "Lagu 1", "Aimer", 200500], [2, "2.flac", 102, "Lagu 2", "Aimer", 200500]]);
     expect(last().stars).toEqual([[2, 4]]);
     expect(last().lists).toEqual([{ id, name: "Malam", songs: [3, 1] }]);
-    await send({ t: "library", value: last().rev });
-    expect(last()).toEqual({ rev: env.sent[0].rev, same: true });
+    expect(last().re).toBe("");
+    const { rev } = last();
+    await send({ t: "library", value: rev });
+    expect(last(), "isinya tidak dikirim lagi kalau HP sudah punya").toEqual({ re: rev, rev });
   });
 
   it("sidik isi berubah kalau bintang, isi, urutan, atau nama playlist berubah", async () => {
@@ -107,7 +109,7 @@ describe("bintang dan playlist dari HP", () => {
     await send({ t: "stars", value: [[1, 4], [3, 0], [99, 5]] });
     expect(useLibraryStore.getState().songs.map(s => s.stars ?? 0)).toEqual([4, 0, 0, 0, 0]);
     expect(usePlayerStore.getState().currentSong?.stars).toBe(4);
-    await wait();
+    await send({ t: "library", value: "a1" });
     expect(last().stars).toEqual([[1, 4]]);
   });
 
@@ -161,21 +163,36 @@ describe("bintang dan playlist dari HP", () => {
     await send({ t: "library", value: "" });
     await send({ t: "stars", value: [[1, 4]] });
     await send({ t: "list", value: { id: 0, name: "Pagi" } });
-    await wait();
-    expect(last(), "HP diberi tahu isinya masih sama").toEqual({ rev: env.sent[0].rev, same: true });
+    const { rev } = env.sent[0];
+    await send({ t: "library", value: rev });
+    expect(last(), "HP melihat isinya masih sama").toEqual({ re: rev, rev });
     expect(useLibraryStore.getState().playlists).toEqual([]);
   });
 
-  it("perubahan beruntun dijawab sekali, dan perubahan di PC juga dikabarkan", async () => {
+  it("permintaan sesudah perubahan dijawab dengan semua perubahannya", async () => {
     await send({ t: "library", value: "" });
-    for (let i = 1; i <= 5; i++) await send({ t: "stars", value: [[i, 3]] });
-    expect(env.sent).toHaveLength(1);
+    act(() => {
+      for (let i = 1; i <= 5; i++) env.handler!({ payload: { t: "stars", value: [[i, 3]] } });
+      env.handler!({ payload: { t: "library", value: "a1" } });
+    });
     await wait();
     expect(env.sent).toHaveLength(2);
-    await setRating(await getDb(), 1, 5);
+    expect(last().re).toBe("a1");
+    expect(last().stars).toHaveLength(5);
+  });
+
+  it("perubahan di PC hanya dikabarkan, sekali untuk yang beruntun", async () => {
+    await send({ t: "library", value: "" });
+    const db = await getDb();
+    await setRating(db, 1, 5);
+    await setRating(db, 2, 5);
     await wait();
-    expect(env.sent).toHaveLength(3);
-    expect(last().stars[0]).toEqual([1, 5]);
+    expect(env.sent).toHaveLength(2);
+    expect(Object.keys(last()), "isinya diminta HP sendiri").toEqual(["rev"]);
+    expect(last().rev).not.toBe(env.sent[0].rev);
+    await removeFromPlaylist(db, 99, 1);
+    await wait();
+    expect(env.sent, "tidak ada yang berubah").toHaveLength(2);
   });
 
   it("perintah pemutar diabaikan", async () => {
