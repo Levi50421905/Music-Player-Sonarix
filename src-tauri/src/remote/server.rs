@@ -46,12 +46,12 @@ impl Delay {
     }
 }
 
-/// Urutan ini juga urutan kirim saat HP baru masuk.
-pub const KINDS: [&str; 4] = ["state", "settings", "cover", "wave"];
+/// Urutan ini juga urutan kirim saat HP baru masuk, kecuali `library`: isinya besar, jadi hanya dikirim kalau diminta.
+pub const KINDS: [&str; 5] = ["state", "settings", "cover", "wave", "library"];
 
 /// Pesan terakhir tiap jenis. HP yang lambat langsung menerima yang terbaru, tidak menumpuk antrean.
 pub struct Latest {
-    channels: [watch::Sender<String>; 4],
+    channels: [watch::Sender<String>; 5],
 }
 
 pub enum Event {
@@ -299,13 +299,13 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
     if !send(&mut ws, json!({"v": VERSION, "t": "ok"})).await {
         return;
     }
-    for feed in &mut feeds {
+    for feed in &mut feeds[..4] {
         let text = feed.borrow_and_update().clone();
         if !text.is_empty() && ws.send(Message::Text(text.into())).await.is_err() {
             return;
         }
     }
-    let [state, settings, cover, wave] = &mut feeds;
+    let [state, settings, cover, wave, library] = &mut feeds;
     let mut ping = tokio::time::interval(PING_EVERY);
     loop {
         // Urutannya tetap: HP membuang cover dan waveform dari lagu yang belum dikenalnya.
@@ -324,7 +324,7 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
                     Some(Ok(Message::Text(t))) => {
                         let late = delay.too_late(protocol::sent_at(&t));
                         if let Ok(ClientMsg::Cmd(c)) = protocol::parse(&t) {
-                            if late {
+                            if late && !c.safe_late() {
                                 // HP sudah menampilkan hasil perintahnya, jadi perlu dikembalikan ke keadaan sebenarnya.
                                 state.mark_changed();
                                 settings.mark_changed();
@@ -343,6 +343,7 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
             Ok(()) = settings.changed() => Message::Text(settings.borrow_and_update().clone().into()),
             Ok(()) = cover.changed() => Message::Text(cover.borrow_and_update().clone().into()),
             Ok(()) = wave.changed() => Message::Text(wave.borrow_and_update().clone().into()),
+            Ok(()) = library.changed() => Message::Text(library.borrow_and_update().clone().into()),
         };
         if ws.send(out).await.is_err() {
             return;
@@ -562,6 +563,29 @@ mod tests {
         assert_eq!(read(&mut ws).await.unwrap()["volume"], 30);
         write(&mut ws, json!({"v":1,"t":"pause","at":100_050})).await;
         assert_eq!(next_command(&mut pc).await, Command::Pause);
+    }
+
+    #[tokio::test]
+    async fn perubahan_pustaka_tidak_dibuang_walau_terlambat() {
+        let mut pc = pc().await;
+        let code = pc.server.new_code();
+        let (mut ws, nonce) = open(&pc).await;
+        let mac = auth::mac(&code, "pair", &nonce, "hp1").unwrap();
+        write(&mut ws, json!({"v":1,"t":"pair","device":"hp1","name":"A56","mac":mac,"at":100_000})).await;
+        assert_eq!(read(&mut ws).await.unwrap()["t"], "ok");
+        write(&mut ws, json!({"v":1,"t":"stars","value":[[7,5]],"at":92_000})).await;
+        assert_eq!(next_command(&mut pc).await, Command::Stars(vec![(7, 5)]));
+    }
+
+    #[tokio::test]
+    async fn pustaka_hanya_dikirim_kalau_baru_diterbitkan() {
+        let pc = pc().await;
+        pc.latest.publish("library", json!({"rev":"lama"})).unwrap();
+        pc.latest.publish("state", json!({"volume":10})).unwrap();
+        let (mut ws, _) = pair(&pc, "hp1").await;
+        assert_eq!(read(&mut ws).await.unwrap()["t"], "state");
+        pc.latest.publish("library", json!({"rev":"baru"})).unwrap();
+        assert_eq!(read(&mut ws).await.unwrap(), json!({"v":1,"t":"library","rev":"baru"}));
     }
 
     #[tokio::test]

@@ -17,6 +17,15 @@ pub enum Command {
     Shuffle(bool),
     Repeat(String),
     Set(Setting),
+    /// HP meminta isi pustaka. Isinya `rev` terakhir yang dimiliki HP, atau kosong.
+    Library(String),
+    /// Nomor lagu dan bintangnya. 0 melepas bintang.
+    Stars(Vec<(i64, u8)>),
+    /// `id` 0 membuat playlist baru.
+    List { id: i64, name: String },
+    Drop(i64),
+    /// Sepotong isi playlist, mulai dari urutan `at` dari `total` lagu.
+    Songs { id: i64, total: usize, at: usize, songs: Vec<i64> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -88,10 +97,25 @@ pub fn parse(text: &str) -> Result<ClientMsg, ParseError> {
             Some(mode @ ("off" | "all" | "one")) => Command::Repeat(mode.into()),
             _ => return Err(Invalid),
         },
+        "library" => Command::Library(value.as_str().filter(|s| s.len() <= 64).map(String::from).ok_or(Invalid)?),
+        "stars" => Command::Stars(stars(value)?),
+        "list" => Command::List {
+            id: msg["id"].as_i64().filter(|id| *id >= 0).ok_or(Invalid)?,
+            name: text_of(&Value::from(msg["name"].as_str().ok_or(Invalid)?.trim()), 200)?,
+        },
+        "drop" => Command::Drop(row_id(&msg["id"])?),
+        "songs" => songs(&msg)?,
         "set" => Command::Set(setting(msg["key"].as_str().ok_or(Invalid)?, value)?),
         _ => return Err(Invalid),
     };
     Ok(ClientMsg::Cmd(command))
+}
+
+impl Command {
+    /// Aman dijalankan walau tertahan lama di jaringan: hasilnya sama kalau dijalankan ulang.
+    pub fn safe_late(&self) -> bool {
+        matches!(self, Self::Library(_) | Self::Stars(_) | Self::List { .. } | Self::Drop(_) | Self::Songs { .. })
+    }
 }
 
 /// Jam HP, dalam milidetik, saat pesan ini dikirim.
@@ -118,6 +142,33 @@ fn setting(key: &str, value: &Value) -> Result<Setting, ParseError> {
         "skipSilence" => Setting::SkipSilence(value.as_bool().ok_or(Invalid)?),
         _ => return Err(Invalid),
     })
+}
+
+/// Nomor baris di database.
+fn row_id(value: &Value) -> Result<i64, ParseError> {
+    value.as_i64().filter(|id| *id > 0).ok_or(ParseError::Invalid)
+}
+
+fn stars(value: &Value) -> Result<Vec<(i64, u8)>, ParseError> {
+    let pairs = value.as_array().filter(|a| (1..=200).contains(&a.len())).ok_or(ParseError::Invalid)?;
+    pairs
+        .iter()
+        .map(|p| match p.as_array().map(Vec::as_slice) {
+            Some([id, stars]) => Ok((row_id(id)?, up_to(stars, 5)?)),
+            _ => Err(ParseError::Invalid),
+        })
+        .collect()
+}
+
+fn songs(msg: &Value) -> Result<Command, ParseError> {
+    use ParseError::Invalid;
+    let size = |v: &Value| v.as_u64().filter(|n| *n <= 100_000).map(|n| n as usize).ok_or(Invalid);
+    let (total, at) = (size(&msg["total"])?, size(&msg["at"])?);
+    let songs = msg["value"].as_array().filter(|a| a.len() <= 400).ok_or(Invalid)?;
+    if at + songs.len() > total || (songs.is_empty() && total > 0) {
+        return Err(Invalid);
+    }
+    Ok(Command::Songs { id: row_id(&msg["id"])?, total, at, songs: songs.iter().map(row_id).collect::<Result<_, _>>()? })
 }
 
 fn up_to(value: &Value, max: u8) -> Result<u8, ParseError> {
@@ -221,8 +272,70 @@ mod tests {
     }
 
     #[test]
+    fn terima_perintah_pustaka() {
+        assert_eq!(cmd(r#"{"v":1,"t":"library","value":""}"#), Ok(Command::Library("".into())));
+        assert_eq!(cmd(r#"{"v":1,"t":"library","value":"9f3a"}"#), Ok(Command::Library("9f3a".into())));
+        assert_eq!(cmd(r#"{"v":1,"t":"stars","value":[[7,5],[8,0]]}"#), Ok(Command::Stars(vec![(7, 5), (8, 0)])));
+        assert_eq!(cmd(r#"{"v":1,"t":"list","id":0,"name":" Malam "}"#), Ok(Command::List { id: 0, name: "Malam".into() }));
+        assert_eq!(cmd(r#"{"v":1,"t":"drop","id":3}"#), Ok(Command::Drop(3)));
+        assert_eq!(
+            cmd(r#"{"v":1,"t":"songs","id":3,"total":5,"at":3,"value":[9,4]}"#),
+            Ok(Command::Songs { id: 3, total: 5, at: 3, songs: vec![9, 4] })
+        );
+        assert_eq!(
+            cmd(r#"{"v":1,"t":"songs","id":3,"total":0,"at":0,"value":[]}"#),
+            Ok(Command::Songs { id: 3, total: 0, at: 0, songs: vec![] }),
+            "playlist yang dikosongkan"
+        );
+    }
+
+    #[test]
+    fn tolak_perintah_pustaka_yang_salah() {
+        let long = "a".repeat(201);
+        for bad in [
+            r#"{"v":1,"t":"library"}"#.to_string(),
+            format!(r#"{{"v":1,"t":"library","value":"{long}"}}"#),
+            r#"{"v":1,"t":"stars","value":[]}"#.into(),
+            r#"{"v":1,"t":"stars","value":[[7,6]]}"#.into(),
+            r#"{"v":1,"t":"stars","value":[[7,-1]]}"#.into(),
+            r#"{"v":1,"t":"stars","value":[[0,3]]}"#.into(),
+            r#"{"v":1,"t":"stars","value":[[7]]}"#.into(),
+            r#"{"v":1,"t":"stars","value":[[7,3],"x"]}"#.into(),
+            format!(r#"{{"v":1,"t":"stars","value":[{}[1,1]]}}"#, "[1,1],".repeat(200)),
+            r#"{"v":1,"t":"list","id":-1,"name":"x"}"#.into(),
+            r#"{"v":1,"t":"list","id":0,"name":"  "}"#.into(),
+            format!(r#"{{"v":1,"t":"list","id":0,"name":"{long}"}}"#),
+            r#"{"v":1,"t":"list","name":"x"}"#.into(),
+            r#"{"v":1,"t":"drop","id":0}"#.into(),
+            r#"{"v":1,"t":"songs","id":0,"total":1,"at":0,"value":[1]}"#.into(),
+            r#"{"v":1,"t":"songs","id":3,"total":2,"at":1,"value":[1,2]}"#.into(),
+            r#"{"v":1,"t":"songs","id":3,"total":2,"at":0,"value":[]}"#.into(),
+            r#"{"v":1,"t":"songs","id":3,"total":100001,"at":0,"value":[1]}"#.into(),
+            format!(r#"{{"v":1,"t":"songs","id":3,"total":500,"at":0,"value":[{}1]}}"#, "1,".repeat(400)),
+        ] {
+            assert_eq!(parse(&bad), Err(ParseError::Invalid), "{bad}");
+        }
+    }
+
+    #[test]
+    fn hanya_perintah_pustaka_yang_boleh_terlambat() {
+        for c in [Command::Library("".into()), Command::Stars(vec![(1, 1)]), Command::Drop(1)] {
+            assert!(c.safe_late(), "{c:?}");
+        }
+        assert!(!Command::Next.safe_late());
+    }
+
+    #[test]
     fn bentuk_event_untuk_jendela() {
         let json = |c: Command| serde_json::to_string(&c).unwrap();
+        assert_eq!(json(Command::Library("9f".into())), r#"{"t":"library","value":"9f"}"#);
+        assert_eq!(json(Command::Stars(vec![(7, 5)])), r#"{"t":"stars","value":[[7,5]]}"#);
+        assert_eq!(json(Command::List { id: 0, name: "Malam".into() }), r#"{"t":"list","value":{"id":0,"name":"Malam"}}"#);
+        assert_eq!(
+            json(Command::Songs { id: 3, total: 1, at: 0, songs: vec![9] }),
+            r#"{"t":"songs","value":{"id":3,"total":1,"at":0,"songs":[9]}}"#
+        );
+
         assert_eq!(json(Command::Play), r#"{"t":"play"}"#);
         assert_eq!(json(Command::Volume(30)), r#"{"t":"volume","value":30}"#);
         assert_eq!(json(Command::Shuffle(false)), r#"{"t":"shuffle","value":false}"#);
