@@ -91,10 +91,16 @@
 
 ## 🔒 Privasi
 
-Sonarix **sepenuhnya lokal**. Data pustaka musikmu tidak pernah meninggalkan perangkatmu. Satu-satunya koneksi jaringan eksternal yang dilakukan:
+Sonarix memutar file di PC-mu sendiri. Pustaka, playlist, rating, dan riwayat putar tetap ada di sana. Sonarix hanya memakai internet untuk ini:
 
-- **lrclib.net** — untuk mengambil lirik tersinkron (hanya saat kamu membuka panel lirik)
-- **Google Fonts** — untuk tipografi UI
+| Layanan | Untuk apa | Yang dikirim |
+|---|---|---|
+| lrclib.net, api.lyrics.ovh | Mencari lirik yang belum ada di filemu | Judul lagu dan nama artis |
+| musicbrainz.org, coverartarchive.org | Mencari cover yang belum ada di filemu, saat memindai | Nama artis dan album (atau judul lagu) |
+| Google Fonts | Memuat huruf di tampilan aplikasi | Tidak ada data lagu |
+| Last.fm | Mencatat lagu yang diputar, mati sejak awal | Judul, artis, dan waktu putar |
+
+Seperti semua koneksi internet, layanan itu bisa melihat alamat IP-mu. Pencarian lirik bisa dimatikan di **Pengaturan**.
 
 Tanpa telemetri. Tanpa akun. Tanpa langganan.
 

@@ -91,10 +91,16 @@
 
 ## 🔒 Privacy
 
-Sonarix is **fully local**. Your music library data never leaves your machine. The only external network calls made are:
+Sonarix plays files on your own PC. Your library, playlists, ratings, and play history stay there. It only goes online for these:
 
-- **lrclib.net** — to fetch synchronized lyrics (only when you open the lyrics panel)
-- **Google Fonts** — for UI typography
+| Service | Used for | What is sent |
+|---|---|---|
+| lrclib.net, api.lyrics.ovh | Finding lyrics your file doesn't have | Song title and artist |
+| musicbrainz.org, coverartarchive.org | Finding cover art your file doesn't have, while scanning | Artist and album (or song title) |
+| Google Fonts | Loading the interface fonts | No song data |
+| Last.fm | Scrobbling, off by default | Title, artist, and play time |
+
+Like any internet connection, these services can see your IP address. You can turn off lyrics lookup in **Settings**.
 
 No telemetry. No accounts. No subscriptions.
 
