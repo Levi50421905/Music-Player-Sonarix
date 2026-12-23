@@ -575,6 +575,8 @@ mod tests {
         assert_eq!(read(&mut ws).await.unwrap()["t"], "ok");
         write(&mut ws, json!({"v":1,"t":"stars","value":[[7,5]],"at":92_000})).await;
         assert_eq!(next_command(&mut pc).await, Command::Stars(vec![(7, 5)]));
+        write(&mut ws, json!({"v":1,"t":"songs","id":3,"total":3,"from":1,"value":[9,4],"at":100_050})).await;
+        assert_eq!(next_command(&mut pc).await, Command::Songs { id: 3, total: 3, at: 1, songs: vec![9, 4] }, "jam HP bukan urutan lagu");
     }
 
     #[tokio::test]

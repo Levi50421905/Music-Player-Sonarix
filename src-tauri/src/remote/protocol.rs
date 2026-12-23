@@ -163,7 +163,7 @@ fn stars(value: &Value) -> Result<Vec<(i64, u8)>, ParseError> {
 fn songs(msg: &Value) -> Result<Command, ParseError> {
     use ParseError::Invalid;
     let size = |v: &Value| v.as_u64().filter(|n| *n <= 100_000).map(|n| n as usize).ok_or(Invalid);
-    let (total, at) = (size(&msg["total"])?, size(&msg["at"])?);
+    let (total, at) = (size(&msg["total"])?, size(&msg["from"])?);
     let songs = msg["value"].as_array().filter(|a| a.len() <= 400).ok_or(Invalid)?;
     if at + songs.len() > total || (songs.is_empty() && total > 0) {
         return Err(Invalid);
@@ -279,11 +279,11 @@ mod tests {
         assert_eq!(cmd(r#"{"v":1,"t":"list","id":0,"name":" Malam "}"#), Ok(Command::List { id: 0, name: "Malam".into() }));
         assert_eq!(cmd(r#"{"v":1,"t":"drop","id":3}"#), Ok(Command::Drop(3)));
         assert_eq!(
-            cmd(r#"{"v":1,"t":"songs","id":3,"total":5,"at":3,"value":[9,4]}"#),
+            cmd(r#"{"v":1,"t":"songs","id":3,"total":5,"from":3,"value":[9,4],"at":1797858425000}"#),
             Ok(Command::Songs { id: 3, total: 5, at: 3, songs: vec![9, 4] })
         );
         assert_eq!(
-            cmd(r#"{"v":1,"t":"songs","id":3,"total":0,"at":0,"value":[]}"#),
+            cmd(r#"{"v":1,"t":"songs","id":3,"total":0,"from":0,"value":[]}"#),
             Ok(Command::Songs { id: 3, total: 0, at: 0, songs: vec![] }),
             "playlist yang dikosongkan"
         );
@@ -307,11 +307,11 @@ mod tests {
             format!(r#"{{"v":1,"t":"list","id":0,"name":"{long}"}}"#),
             r#"{"v":1,"t":"list","name":"x"}"#.into(),
             r#"{"v":1,"t":"drop","id":0}"#.into(),
-            r#"{"v":1,"t":"songs","id":0,"total":1,"at":0,"value":[1]}"#.into(),
-            r#"{"v":1,"t":"songs","id":3,"total":2,"at":1,"value":[1,2]}"#.into(),
-            r#"{"v":1,"t":"songs","id":3,"total":2,"at":0,"value":[]}"#.into(),
-            r#"{"v":1,"t":"songs","id":3,"total":100001,"at":0,"value":[1]}"#.into(),
-            format!(r#"{{"v":1,"t":"songs","id":3,"total":500,"at":0,"value":[{}1]}}"#, "1,".repeat(400)),
+            r#"{"v":1,"t":"songs","id":0,"total":1,"from":0,"value":[1]}"#.into(),
+            r#"{"v":1,"t":"songs","id":3,"total":2,"from":1,"value":[1,2]}"#.into(),
+            r#"{"v":1,"t":"songs","id":3,"total":2,"from":0,"value":[]}"#.into(),
+            r#"{"v":1,"t":"songs","id":3,"total":100001,"from":0,"value":[1]}"#.into(),
+            format!(r#"{{"v":1,"t":"songs","id":3,"total":500,"from":0,"value":[{}1]}}"#, "1,".repeat(400)),
         ] {
             assert_eq!(parse(&bad), Err(ParseError::Invalid), "{bad}");
         }
