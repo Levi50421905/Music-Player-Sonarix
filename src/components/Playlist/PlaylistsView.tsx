@@ -16,6 +16,7 @@ import {
   addToPlaylist,
 } from "../../lib/db";
 import type { Song } from "../../lib/db";
+import { onLibraryChange } from "../../lib/libraryChanges";
 import CoverArt from "../CoverArt";
 import { toastInfo, toastSuccess } from "../Notification/ToastSystem";
 import { BulkActionBar, ConfirmDeleteModal } from "../SongContextMenu";
@@ -130,6 +131,14 @@ export default function PlaylistsView({ onPlayList }: Props) {
     setSongsLocal(await getPlaylistSongs(db, id));
     setPlaylists(await getPlaylists(db));
   }, [exitSelectionMode, setLastPlaylistId, setPlaylists]);
+
+  // Playlist yang sedang dibuka ikut berubah kalau diubah dari HP.
+  useEffect(() => onLibraryChange(async from => {
+    if (from !== "remote" || selected === null) return;
+    const db = await getDb();
+    if ((await getPlaylists(db)).some(p => p.id === selected)) setSongsLocal(await getPlaylistSongs(db, selected));
+    else { setSelected(null); setSongsLocal([]); exitSelectionMode(); }
+  }), [selected, exitSelectionMode]);
 
   const restoredPlaylist = useRef(false);
   useEffect(() => {

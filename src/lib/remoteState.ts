@@ -69,6 +69,8 @@ export function buildSettings(s: SettingsSnapshot, sleep: SleepTimerState) {
     queueEnd: s.queueEndBehavior ?? "stop",
     replayGain: s.replayGainEnabled !== false,
     skipSilence: !!s.skipSilence,
+    /** PC ini bisa menyamakan bintang dan playlist dengan HP. */
+    sync: true,
   };
 }
 

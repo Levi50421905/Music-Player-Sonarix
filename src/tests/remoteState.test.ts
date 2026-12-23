@@ -50,6 +50,10 @@ describe("acak dan ulangi", () => {
 });
 
 describe("buildSettings", () => {
+  it("HP diberi tahu bintang dan playlist bisa disamakan", () => {
+    expect(buildSettings({ eqPreset: "Flat" }, { endsAt: null, remaining: 0, fading: false, pauseAfterSong: false }).sync).toBe(true);
+  });
+
   const settings = { eqPreset: "Rock", crossfadeSec: 3, queueEndBehavior: "radio", replayGainEnabled: undefined, skipSilence: undefined } as const;
 
   it("menulis pengaturan yang belum pernah diubah sesuai bawaannya", () => {
