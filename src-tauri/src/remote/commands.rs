@@ -55,3 +55,8 @@ pub async fn remote_remove_device(remote: State<'_, Remote>, id: String) -> Resu
 pub fn remote_publish(remote: State<'_, Remote>, kind: String, data: serde_json::Value) -> Result<(), String> {
     remote.publish(&kind, data)
 }
+
+#[tauri::command]
+pub fn remote_reply(remote: State<'_, Remote>, to: u64, kind: String, data: serde_json::Value) -> Result<(), String> {
+    remote.reply(to, &kind, data)
+}

@@ -26,6 +26,12 @@ pub enum Command {
     Drop(i64),
     /// Sepotong isi playlist, mulai dari urutan `at` dari `total` lagu. `was`: sidik isi yang dilihat HP sebelum mengubahnya.
     Songs { id: i64, total: usize, at: usize, was: Option<i64>, songs: Vec<i64> },
+    /// Sepotong daftar yang dipilih di HP untuk diputar. `start`: urutan lagu yang ditekan; tanpa itu, sama dengan tombol Putar.
+    Queue { name: String, total: usize, at: usize, start: Option<usize>, shuffle: bool, songs: Vec<i64> },
+    /// Memasukkan satu lagu ke antrean: tepat sesudah lagu ini, atau di belakang.
+    Add { id: i64, next: bool },
+    /// Cover kecil untuk HP di sambungan `to`, yang diisi server.
+    Thumbs { to: u64, px: u16, songs: Vec<i64> },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -104,7 +110,17 @@ pub fn parse(text: &str) -> Result<ClientMsg, ParseError> {
             name: text_of(&Value::from(msg["name"].as_str().ok_or(Invalid)?.trim()), 200)?,
         },
         "drop" => Command::Drop(row_id(&msg["id"])?),
-        "songs" => songs(&msg)?,
+        "songs" => {
+            let (total, at, songs) = piece(&msg)?;
+            Command::Songs { id: row_id(&msg["id"])?, total, at, was: msg["was"].as_i64(), songs }
+        }
+        "queue" => queue(&msg)?,
+        "add" => Command::Add { id: row_id(&msg["id"])?, next: msg["next"].as_bool().ok_or(Invalid)? },
+        "thumbs" => Command::Thumbs {
+            to: 0,
+            px: msg["px"].as_u64().ok_or(Invalid)?.clamp(48, 400) as u16,
+            songs: rows(value, 24).filter(|s| !s.is_empty()).ok_or(Invalid)?,
+        },
         "set" => Command::Set(setting(msg["key"].as_str().ok_or(Invalid)?, value)?),
         _ => return Err(Invalid),
     };
@@ -114,7 +130,7 @@ pub fn parse(text: &str) -> Result<ClientMsg, ParseError> {
 impl Command {
     /// Aman dijalankan walau tertahan lama di jaringan: hasilnya sama kalau dijalankan ulang.
     pub fn safe_late(&self) -> bool {
-        matches!(self, Self::Library(_) | Self::Stars(_) | Self::List { .. } | Self::Drop(_) | Self::Songs { .. })
+        matches!(self, Self::Library(_) | Self::Stars(_) | Self::List { .. } | Self::Drop(_) | Self::Songs { .. } | Self::Thumbs { .. })
     }
 }
 
@@ -160,16 +176,35 @@ fn stars(value: &Value) -> Result<Vec<(i64, u8)>, ParseError> {
         .collect()
 }
 
-fn songs(msg: &Value) -> Result<Command, ParseError> {
+fn rows(value: &Value, max: usize) -> Option<Vec<i64>> {
+    value.as_array().filter(|a| a.len() <= max)?.iter().map(|id| row_id(id).ok()).collect()
+}
+
+/// Sepotong daftar lagu: jumlah seluruhnya, urutan pertama potongan ini, dan nomor lagunya.
+fn piece(msg: &Value) -> Result<(usize, usize, Vec<i64>), ParseError> {
     use ParseError::Invalid;
     let size = |v: &Value| v.as_u64().filter(|n| *n <= 100_000).map(|n| n as usize).ok_or(Invalid);
     let (total, at) = (size(&msg["total"])?, size(&msg["from"])?);
-    let songs = msg["value"].as_array().filter(|a| a.len() <= 400).ok_or(Invalid)?;
+    let songs = rows(&msg["value"], 400).ok_or(Invalid)?;
     if at + songs.len() > total || (songs.is_empty() && total > 0) {
         return Err(Invalid);
     }
-    let songs = songs.iter().map(row_id).collect::<Result<_, _>>()?;
-    Ok(Command::Songs { id: row_id(&msg["id"])?, total, at, was: msg["was"].as_i64(), songs })
+    Ok((total, at, songs))
+}
+
+fn queue(msg: &Value) -> Result<Command, ParseError> {
+    use ParseError::Invalid;
+    let (total, at, songs) = piece(msg)?;
+    let start = match &msg["start"] {
+        Value::Null => None,
+        n => Some(n.as_u64().filter(|n| *n < total as u64).ok_or(Invalid)? as usize),
+    };
+    if total == 0 {
+        return Err(Invalid);
+    }
+    // Namanya hanya untuk ditampilkan, jadi yang aneh dirapikan, bukan ditolak.
+    let name = msg["name"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(100).collect();
+    Ok(Command::Queue { name, total, at, start, shuffle: msg["shuffle"] == true, songs })
 }
 
 fn up_to(value: &Value, max: u8) -> Result<u8, ParseError> {
@@ -320,10 +355,54 @@ mod tests {
 
     #[test]
     fn hanya_perintah_pustaka_yang_boleh_terlambat() {
-        for c in [Command::Library("".into()), Command::Stars(vec![(1, 1)]), Command::Drop(1)] {
+        let thumbs = Command::Thumbs { to: 0, px: 144, songs: vec![1] };
+        for c in [Command::Library("".into()), Command::Stars(vec![(1, 1)]), Command::Drop(1), thumbs] {
             assert!(c.safe_late(), "{c:?}");
         }
-        assert!(!Command::Next.safe_late());
+        let queue = Command::Queue { name: "".into(), total: 1, at: 0, start: None, shuffle: false, songs: vec![1] };
+        for c in [Command::Next, queue, Command::Add { id: 1, next: true }] {
+            assert!(!c.safe_late(), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn terima_lagu_yang_dipilih_di_hp() {
+        assert_eq!(
+            cmd(r#"{"v":1,"t":"queue","name":"Fever Season","total":3,"from":0,"start":2,"value":[7,9,4]}"#),
+            Ok(Command::Queue { name: "Fever Season".into(), total: 3, at: 0, start: Some(2), shuffle: false, songs: vec![7, 9, 4] })
+        );
+        assert_eq!(
+            cmd(r#"{"v":1,"t":"queue","total":5,"from":3,"start":null,"shuffle":true,"value":[7,9]}"#),
+            Ok(Command::Queue { name: "".into(), total: 5, at: 3, start: None, shuffle: true, songs: vec![7, 9] }),
+            "tanpa nama, tombol Acak"
+        );
+        let long = "長".repeat(300);
+        let Ok(Command::Queue { name, .. }) = cmd(&format!(r#"{{"v":1,"t":"queue","name":"{long}\n","total":1,"from":0,"value":[7]}}"#)) else { panic!() };
+        assert_eq!(name.chars().count(), 100, "nama yang panjang dipotong, lagunya tetap diputar");
+        assert_eq!(cmd(r#"{"v":1,"t":"add","id":7,"next":true}"#), Ok(Command::Add { id: 7, next: true }));
+        assert_eq!(cmd(r#"{"v":1,"t":"thumbs","px":144,"value":[7,9]}"#), Ok(Command::Thumbs { to: 0, px: 144, songs: vec![7, 9] }));
+        for (asked, given) in [(1, 48), (5000, 400)] {
+            let Ok(Command::Thumbs { px, .. }) = cmd(&format!(r#"{{"v":1,"t":"thumbs","px":{asked},"value":[7]}}"#)) else { panic!() };
+            assert_eq!(px, given);
+        }
+    }
+
+    #[test]
+    fn tolak_pilihan_lagu_yang_salah() {
+        for bad in [
+            r#"{"v":1,"t":"queue","total":0,"from":0,"value":[]}"#.to_string(),
+            r#"{"v":1,"t":"queue","total":2,"from":1,"value":[1,2]}"#.into(),
+            r#"{"v":1,"t":"queue","total":2,"from":0,"start":2,"value":[1,2]}"#.into(),
+            r#"{"v":1,"t":"queue","total":2,"from":0,"start":"1","value":[1,2]}"#.into(),
+            r#"{"v":1,"t":"queue","total":2,"from":0,"value":[1,0]}"#.into(),
+            r#"{"v":1,"t":"add","id":0,"next":true}"#.into(),
+            r#"{"v":1,"t":"add","id":7}"#.into(),
+            r#"{"v":1,"t":"thumbs","value":[7]}"#.into(),
+            r#"{"v":1,"t":"thumbs","px":144,"value":[]}"#.into(),
+            format!(r#"{{"v":1,"t":"thumbs","px":144,"value":[{}1]}}"#, "1,".repeat(24)),
+        ] {
+            assert_eq!(parse(&bad), Err(ParseError::Invalid), "{bad}");
+        }
     }
 
     #[test]
@@ -336,6 +415,12 @@ mod tests {
             json(Command::Songs { id: 3, total: 1, at: 0, was: Some(5), songs: vec![9] }),
             r#"{"t":"songs","value":{"id":3,"total":1,"at":0,"was":5,"songs":[9]}}"#
         );
+        assert_eq!(
+            json(Command::Queue { name: "Malam".into(), total: 2, at: 0, start: Some(1), shuffle: false, songs: vec![9, 4] }),
+            r#"{"t":"queue","value":{"name":"Malam","total":2,"at":0,"start":1,"shuffle":false,"songs":[9,4]}}"#
+        );
+        assert_eq!(json(Command::Add { id: 9, next: false }), r#"{"t":"add","value":{"id":9,"next":false}}"#);
+        assert_eq!(json(Command::Thumbs { to: 4, px: 144, songs: vec![9] }), r#"{"t":"thumbs","value":{"to":4,"px":144,"songs":[9]}}"#);
 
         assert_eq!(json(Command::Play), r#"{"t":"play"}"#);
         assert_eq!(json(Command::Volume(30)), r#"{"t":"volume","value":30}"#);

@@ -4,11 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { audioEngine } from "../lib/audioEngine";
 import { EQ_PRESETS } from "../lib/eqPresets";
-import { remoteCover } from "../lib/remoteCover";
+import { remoteCover, remoteThumbs } from "../lib/remoteCover";
 import { buildSettings, buildState } from "../lib/remoteState";
 import { getWaveBars } from "../components/Waveform/WaveformSeekbar";
 import type { SleepTimerState } from "../components/Player/SleepTimer";
-import { usePlayerStore, useSettingsStore } from "../store";
+import type { Song } from "../lib/db";
+import { enableShuffle, useLibraryStore, usePlayerStore, useSettingsStore } from "../store";
 
 const WAVE_BARS = 52;
 const RESEND_MS = 5000;
@@ -22,6 +23,7 @@ interface Handlers {
   playPause(): void | Promise<void>;
   next(): void;
   prev(): void;
+  playList(songs: Song[], index: number, name: string): void;
   startSleep(minutes: number): void;
   clearSleep(): void;
   pauseAfterSong(): void;
@@ -41,7 +43,13 @@ type Command =
   | { t: "volume" | "seek"; value: number }
   | { t: "shuffle"; value: boolean }
   | { t: "repeat"; value: keyof typeof REPEAT }
-  | { t: "set"; value: Setting };
+  | { t: "set"; value: Setting }
+  | { t: "queue"; value: Chosen }
+  | { t: "add"; value: { id: number; next: boolean } }
+  | { t: "thumbs"; value: { to: number; px: number; songs: number[] } };
+
+/** Daftar yang dipilih di HP. [start]: urutan lagu yang ditekan; null untuk tombol Putar dan Acak. */
+interface Chosen { name: string; start: number | null; shuffle: boolean; songs: number[] }
 
 function applySetting(s: Setting, h: Handlers) {
   const store = useSettingsStore.getState();
@@ -66,6 +74,29 @@ function applySetting(s: Setting, h: Handlers) {
   }
 }
 
+const librarySongs = () => new Map(useLibraryStore.getState().songs.map(s => [s.id, s]));
+
+/** Lagu yang sudah tidak ada di PC dilewati. Kalau yang ditekan itu sendiri yang hilang, tidak ada yang diputar. */
+function playChosen({ name, start, shuffle, songs }: Chosen, h: Handlers) {
+  const byId = librarySongs();
+  const known = (ids: number[]) => ids.flatMap(id => byId.get(id) ?? []);
+  const list = known(songs);
+  if (list.length === 0 || (start !== null && !byId.has(songs[start]))) return;
+  if (shuffle) enableShuffle();
+  h.playList(list, start === null ? -1 : known(songs.slice(0, start)).length, name);
+}
+
+function addChosen(id: number, next: boolean) {
+  const song = librarySongs().get(id);
+  const p = usePlayerStore.getState();
+  if (song) (next ? p.playNextTrack : p.addToManualQueue)(song);
+}
+
+async function sendThumbs({ to, px, songs }: { to: number; px: number; songs: number[] }) {
+  const covers = await remoteThumbs(songs, px);
+  await invoke("remote_reply", { to, kind: "thumbs", data: { px, covers } });
+}
+
 function runCommand(c: Command, h: Handlers) {
   const p = usePlayerStore.getState();
   switch (c.t) {
@@ -83,6 +114,9 @@ function runCommand(c: Command, h: Handlers) {
     case "shuffle": if ((p.shuffleMode !== "off") !== c.value) p.setShuffleMode(c.value ? "all" : "off"); break;
     case "repeat": p.setRepeatMode(REPEAT[c.value]); break;
     case "set": applySetting(c.value, h); break;
+    case "queue": playChosen(c.value, h); break;
+    case "add": addChosen(c.value.id, c.value.next); break;
+    case "thumbs": sendThumbs(c.value).catch(e => console.warn("[remote] cover kecil:", e)); break;
   }
 }
 

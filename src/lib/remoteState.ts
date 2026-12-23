@@ -71,6 +71,8 @@ export function buildSettings(s: SettingsSnapshot, sleep: SleepTimerState) {
     skipSilence: !!s.skipSilence,
     /** PC ini bisa menyamakan bintang dan playlist dengan HP. */
     sync: true,
+    /** Lagu di PC ini bisa dipilih dari HP. */
+    pick: true,
   };
 }
 

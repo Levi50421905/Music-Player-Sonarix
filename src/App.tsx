@@ -823,7 +823,7 @@ useEffect(() => {
   }, []);
 
   useRemoteBridge({
-    playPause: handlePlayPause, next: () => handleNext("user"), prev: handlePrev,
+    playPause: handlePlayPause, next: () => handleNext("user"), prev: handlePrev, playList,
     startSleep, clearSleep, pauseAfterSong: startPauseAfterSong, sleepTimer, playbackSpeed,
   });
   useRemoteLibrary();

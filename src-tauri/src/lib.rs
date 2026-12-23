@@ -269,6 +269,7 @@ pub fn run() {
             remote::commands::remote_new_code,
             remote::commands::remote_remove_device,
             remote::commands::remote_publish,
+            remote::commands::remote_reply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

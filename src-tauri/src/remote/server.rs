@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{http::StatusCode, Message};
@@ -78,11 +78,21 @@ enum Kick {
     Replaced,
 }
 
+/// Jawaban yang belum terkirim ke satu HP. Selebihnya dibuang; HP meminta lagi yang tidak sampai.
+const REPLIES: usize = 4;
+
+/// Satu HP yang sedang tersambung.
+struct Phone {
+    device: String,
+    kick: watch::Sender<Kick>,
+    replies: mpsc::Sender<String>,
+}
+
 struct Shared {
     setup: Setup,
     code: Mutex<Option<PairingCode>>,
     guard: Mutex<FailGuard>,
-    clients: Mutex<HashMap<u64, (String, watch::Sender<Kick>)>>,
+    clients: Mutex<HashMap<u64, Phone>>,
     next_id: AtomicU64,
     open: AtomicUsize,
 }
@@ -105,12 +115,16 @@ impl Latest {
 
     pub fn publish(&self, kind: &str, data: Value) -> Result<(), String> {
         let i = KINDS.iter().position(|k| *k == kind).ok_or("Jenis pesan tidak dikenal")?;
-        let Value::Object(mut message) = data else { return Err("Data harus berupa objek".into()) };
-        message.insert("v".into(), VERSION.into());
-        message.insert("t".into(), kind.into());
-        self.channels[i].send_replace(Value::Object(message).to_string());
+        self.channels[i].send_replace(message(kind, data)?);
         Ok(())
     }
+}
+
+fn message(kind: &str, data: Value) -> Result<String, String> {
+    let Value::Object(mut message) = data else { return Err("Data harus berupa objek".into()) };
+    message.insert("v".into(), VERSION.into());
+    message.insert("t".into(), kind.into());
+    Ok(Value::Object(message).to_string())
 }
 
 fn is_home(ip: IpAddr, allow_loopback: bool) -> bool {
@@ -157,7 +171,16 @@ impl ServerHandle {
     }
 
     pub fn connected(&self) -> Vec<String> {
-        lock(&self.shared.clients).values().map(|(device, _)| device.clone()).collect()
+        lock(&self.shared.clients).values().map(|p| p.device.clone()).collect()
+    }
+
+    /// Jawaban untuk satu sambungan saja. Yang sudah putus diabaikan.
+    pub fn reply(&self, to: u64, kind: &str, data: Value) -> Result<(), String> {
+        let text = message(kind, data)?;
+        if let Some(phone) = lock(&self.shared.clients).get(&to) {
+            let _ = phone.replies.try_send(text);
+        }
+        Ok(())
     }
 
     /// Memutus HP yang baru dihapus dari daftar.
@@ -197,9 +220,10 @@ async fn accept_loop(shared: Arc<Shared>, listener: TcpListener, mut stopped: wa
         });
     }
 }
-/// Isi playlist yang datang sepotong-sepotong. Tiap sambungan punya sendiri, supaya potongan dari dua HP tidak tercampur.
+/// Daftar lagu yang datang sepotong-sepotong. Tiap sambungan punya sendiri, supaya potongan dari dua HP tidak tercampur.
 #[derive(Default)]
 struct Parts {
+    /// Nomor playlistnya, atau 0 untuk daftar yang akan diputar.
     id: i64,
     total: usize,
     songs: Vec<i64>,
@@ -208,22 +232,27 @@ struct Parts {
 impl Parts {
     /// Perintah yang siap dijalankan. `None`: masih menunggu potongan berikutnya, atau ada yang hilang di tengah.
     fn join(&mut self, command: Command) -> Option<Command> {
-        match command {
-            Command::Songs { id, total, at, was, songs } => {
-                let before = std::mem::take(self);
-                let mut all = if at == 0 { Vec::new() } else { before.songs };
-                if at > 0 && (before.id != id || before.total != total || all.len() != at) {
-                    return None;
-                }
-                all.extend(songs);
-                if all.len() < total {
-                    *self = Self { id, total, songs: all };
-                    return None;
-                }
-                Some(Command::Songs { id, total, at: 0, was, songs: all })
+        Some(match command {
+            Command::Songs { id, total, at, was, songs } => Command::Songs { id, total, at: 0, was, songs: self.whole(id, total, at, songs)? },
+            Command::Queue { name, total, at, start, shuffle, songs } => {
+                Command::Queue { name, total, at: 0, start, shuffle, songs: self.whole(0, total, at, songs)? }
             }
-            other => Some(other),
+            other => other,
+        })
+    }
+
+    fn whole(&mut self, id: i64, total: usize, at: usize, songs: Vec<i64>) -> Option<Vec<i64>> {
+        let before = std::mem::take(self);
+        let mut all = if at == 0 { Vec::new() } else { before.songs };
+        if at > 0 && (before.id != id || before.total != total || all.len() != at) {
+            return None;
         }
+        all.extend(songs);
+        if all.len() < total {
+            *self = Self { id, total, songs: all };
+            return None;
+        }
+        Some(all)
     }
 }
 
@@ -261,22 +290,23 @@ impl Drop for Client {
 
 impl Shared {
     fn kick(&self, device: &str, why: Kick) {
-        for (_, kick) in lock(&self.clients).values().filter(|(d, _)| d == device) {
-            kick.send_replace(why);
+        for phone in lock(&self.clients).values().filter(|p| p.device == device) {
+            phone.kick.send_replace(why);
         }
     }
 
-    fn enter(self: &Arc<Self>, device: &str) -> (Client, watch::Receiver<Kick>) {
+    fn enter(self: &Arc<Self>, device: &str) -> (Client, watch::Receiver<Kick>, mpsc::Receiver<String>) {
         self.kick(device, Kick::Replaced);
         let (kick, kicked) = watch::channel(Kick::No);
+        let (replies, answers) = mpsc::channel(REPLIES);
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         {
             let mut clients = lock(&self.clients);
-            clients.retain(|_, (d, _)| d != device);
-            clients.insert(id, (device.to_string(), kick));
+            clients.retain(|_, p| p.device != device);
+            clients.insert(id, Phone { device: device.to_string(), kick, replies });
         }
         (self.setup.sink)(Event::Connections);
-        (Client { id, shared: self.clone() }, kicked)
+        (Client { id, shared: self.clone() }, kicked, answers)
     }
 
     fn pair(&self, nonce: &str, device: &str, name: &str, mac: &str) -> bool {
@@ -320,7 +350,7 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
         return;
     };
     // Terdaftar sebelum "ok" dikirim, supaya HP yang dihapus tepat saat masuk tetap terputus.
-    let (_client, mut kicked) = shared.enter(&device);
+    let (client, mut kicked, mut answers) = shared.enter(&device);
     if !lock(&shared.setup.config).devices.iter().any(|d| d.id == device) {
         return deny(&mut ws, "removed").await;
     }
@@ -358,7 +388,10 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
                                 // HP sudah menampilkan hasil perintahnya, jadi perlu dikembalikan ke keadaan sebenarnya.
                                 state.mark_changed();
                                 settings.mark_changed();
-                            } else if let Some(c) = parts.join(c) {
+                            } else if let Some(mut c) = parts.join(c) {
+                                if let Command::Thumbs { to, .. } = &mut c {
+                                    *to = client.id;
+                                }
                                 (shared.setup.sink)(Event::Command(c));
                             }
                         }
@@ -374,6 +407,7 @@ async fn serve(place: &Place, stream: TcpStream, ip: IpAddr) {
             Ok(()) = cover.changed() => Message::Text(cover.borrow_and_update().clone().into()),
             Ok(()) = wave.changed() => Message::Text(wave.borrow_and_update().clone().into()),
             Ok(()) = library.changed() => Message::Text(library.borrow_and_update().clone().into()),
+            Some(answer) = answers.recv() => Message::Text(answer.into()),
         };
         if ws.send(out).await.is_err() {
             return;
@@ -648,6 +682,49 @@ mod tests {
         write(&mut ws, part(0, &[8, 7])).await;
         write(&mut ws, part(2, &[6, 5])).await;
         assert_eq!(next_command(&mut pc).await, whole(3, &[8, 7, 6, 5]), "potongan dari sambungan lama tidak disambung");
+    }
+
+    fn chosen(from: usize, start: usize, songs: &[i64]) -> Value {
+        json!({"v":1,"t":"queue","name":"Malam","total":4,"from":from,"start":start,"value":songs})
+    }
+
+    #[tokio::test]
+    async fn lagu_yang_dipilih_di_hp_disatukan_dulu() {
+        let mut pc = pc().await;
+        let (mut a, _) = pair(&pc, "hp1").await;
+        let (mut b, _) = pair(&pc, "hp2").await;
+        write(&mut a, chosen(0, 3, &[1, 2])).await;
+        // Isi playlist dengan jumlah yang sama tidak boleh tersambung ke daftar yang sedang ditunggu.
+        write(&mut b, chosen(0, 0, &[5, 6])).await;
+        write(&mut a, chosen(2, 3, &[3, 4])).await;
+        let want = |start, songs: &[i64]| Command::Queue { name: "Malam".into(), total: 4, at: 0, start: Some(start), shuffle: false, songs: songs.to_vec() };
+        assert_eq!(next_command(&mut pc).await, want(3, &[1, 2, 3, 4]));
+        write(&mut b, part(2, &[7, 8])).await;
+        write(&mut b, chosen(2, 0, &[7, 8])).await;
+        write(&mut b, json!({"v":1,"t":"next"})).await;
+        assert_eq!(next_command(&mut pc).await, Command::Next, "terpotong pesan lain, jadi tidak lengkap");
+    }
+
+    #[tokio::test]
+    async fn cover_kecil_hanya_sampai_ke_hp_yang_memintanya() {
+        let mut pc = pc().await;
+        let (mut a, _) = pair(&pc, "hp1").await;
+        let (mut b, key) = pair(&pc, "hp2").await;
+        write(&mut b, json!({"v":1,"t":"thumbs","px":144,"value":[7]})).await;
+        let Command::Thumbs { to, px: 144, songs } = next_command(&mut pc).await else { panic!() };
+        assert_eq!(songs, [7]);
+        pc.server.reply(to, "thumbs", json!({"px":144,"covers":[[7,"QUJD"]]})).unwrap();
+        assert_eq!(read(&mut b).await.unwrap(), json!({"v":1,"t":"thumbs","px":144,"covers":[[7,"QUJD"]]}));
+        pc.latest.publish("state", json!({"volume":10})).unwrap();
+        assert_eq!(read(&mut a).await.unwrap()["t"], "state", "HP lain tidak menerimanya");
+
+        drop(b);
+        let (mut b, _) = login(&pc, "hp2", &key).await;
+        assert_eq!(read(&mut b).await.unwrap()["t"], "state");
+        pc.server.reply(to, "thumbs", json!({"px":144,"covers":[]})).unwrap();
+        pc.server.reply(to, "thumbs", json!([])).unwrap_err();
+        pc.latest.publish("state", json!({"volume":11})).unwrap();
+        assert_eq!(read(&mut b).await.unwrap()["volume"], 11, "jawaban untuk sambungan yang sudah putus dibuang");
     }
 
     #[tokio::test]

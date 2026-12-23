@@ -77,10 +77,12 @@ describe("bintang dan playlist dari HP", () => {
     await setRating(db, 2, 4);
     const id = await createPlaylist(db, "Malam");
     await addToPlaylist(db, id, 3); await addToPlaylist(db, id, 1);
+    await db.execute("UPDATE songs SET album = $1, cover_art = $2 WHERE id = 2", ["Fever Season", "file:C:/uji/2.jpg"]);
+    await db.execute("UPDATE songs SET cover_art = $1 WHERE id = 1", [""]);
     await wait();
     expect(env.sent, "belum ada yang meminta").toEqual([]);
     await send({ t: "library", value: "" });
-    expect(last().songs.slice(0, 2)).toEqual([[1, "1.flac", 101, "Lagu 1", "Aimer", 200500], [2, "2.flac", 102, "Lagu 2", "Aimer", 200500]]);
+    expect(last().songs.slice(0, 2)).toEqual([[1, "1.flac", 101, "Lagu 1", "Aimer", 200500, "", 0], [2, "2.flac", 102, "Lagu 2", "Aimer", 200500, "Fever Season", 1]]);
     expect(last().stars).toEqual([[2, 4]]);
     expect(last().lists).toEqual([{ id, name: "Malam", songs: [3, 1] }]);
     expect(last().re).toBe("");

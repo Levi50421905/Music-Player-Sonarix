@@ -2,8 +2,8 @@
 import type Database from "@tauri-apps/plugin-sql";
 import { createPlaylist, deletePlaylist, getDbPath, getSetting, renamePlaylist, setPlaylistSongs, setRatings, setSetting } from "./db";
 
-/** Nomor, nama file, ukuran, judul, artis, dan lamanya dalam milidetik. */
-type RemoteSong = [number, string, number, string, string, number];
+/** Nomor, nama file, ukuran, judul, artis, lamanya dalam milidetik, album, dan 1 kalau punya cover. */
+type RemoteSong = [number, string, number, string, string, number, string, 0 | 1];
 export interface RemoteList { id: number; name: string; songs: number[] }
 export interface RemoteLibrary { rev: string; songs: RemoteSong[]; stars: [number, number][]; lists: RemoteList[] }
 
@@ -29,8 +29,8 @@ function hash(text: string): string {
 }
 
 export async function readLibrary(db: Database): Promise<RemoteLibrary> {
-  const rows = await db.select<{ id: number; path: string; file_size: number | null; title: string | null; artist: string | null; duration: number | null; stars: number | null }[]>(
-    `SELECT s.id, s.path, s.file_size, s.title, s.artist, s.duration, r.stars
+  const rows = await db.select<{ id: number; path: string; file_size: number | null; title: string | null; artist: string | null; duration: number | null; album: string | null; covered: number; stars: number | null }[]>(
+    `SELECT s.id, s.path, s.file_size, s.title, s.artist, s.duration, s.album, COALESCE(s.cover_art, '') <> '' AS covered, r.stars
      FROM songs s LEFT JOIN ratings r ON r.song_id = s.id ORDER BY s.id`,
   );
   const lists = (await db.select<{ id: number; name: string }[]>("SELECT id, name FROM playlists ORDER BY id"))
@@ -43,6 +43,7 @@ export async function readLibrary(db: Database): Promise<RemoteLibrary> {
   const content = {
     songs: rows.map((r): RemoteSong => [
       r.id, r.path.split(/[\\/]/).pop() ?? "", r.file_size ?? 0, r.title ?? "", r.artist ?? "", Math.round((r.duration ?? 0) * 1000),
+      r.album ?? "", r.covered ? 1 : 0,
     ]),
     stars: rows.filter(r => r.stars).map((r): [number, number] => [r.id, r.stars!]),
     lists,

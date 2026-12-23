@@ -164,6 +164,14 @@ impl Remote {
         self.latest.publish(kind, data)
     }
 
+    /// Jawaban untuk HP di sambungan `to` saja.
+    pub fn reply(&self, to: u64, kind: &str, data: serde_json::Value) -> Result<(), String> {
+        match &*lock(&self.running) {
+            Some(r) => r.server.reply(to, kind, data),
+            None => Ok(()),
+        }
+    }
+
     fn change(&self, edit: impl FnOnce(&mut RemoteConfig)) -> Result<(), String> {
         let mut config = lock(&self.config);
         let mut next = config.clone();
