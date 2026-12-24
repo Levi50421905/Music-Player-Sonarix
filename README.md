@@ -91,7 +91,7 @@
 
 ## 🔒 Privacy
 
-Sonarix plays files on your own PC. Your library, playlists, ratings, and play history stay there. It only goes online for these:
+Sonarix plays files on your own PC. Your library, playlists, ratings, and play history stay there, unless you connect a phone (see [Phone remote](#phone-remote)). It only goes online for these:
 
 | Service | Used for | What is sent |
 |---|---|---|
@@ -101,6 +101,17 @@ Sonarix plays files on your own PC. Your library, playlists, ratings, and play h
 | Last.fm | Scrobbling, off by default | Title, artist, and play time |
 
 Like any internet connection, these services can see your IP address. You can turn off lyrics lookup in **Settings**.
+
+### Phone remote
+
+Starting with version 2.0.4, you can control Sonarix from your phone. This is off by default. Once you turn on **Phone remote** in **Settings** and scan the QR code, your PC sends this straight to the phone over your home network, not through the internet:
+
+- The song that is playing, its cover, and the player settings
+- Your song list (title, artist, album, duration, file name, and file size), covers, playlists, and star ratings
+
+Your music files and play history are not sent. Only phones you have connected get this data, and you can remove them in **Settings** at any time. If you turn on syncing on the phone, star and playlist changes go both ways.
+
+The data is not encrypted, so only use the remote on a network you trust. While it is on, other devices on the same network can see your PC name.
 
 No telemetry. No accounts. No subscriptions.
 

@@ -91,7 +91,7 @@
 
 ## 🔒 Privasi
 
-Sonarix memutar file di PC-mu sendiri. Pustaka, playlist, rating, dan riwayat putar tetap ada di sana. Sonarix hanya memakai internet untuk ini:
+Sonarix memutar file di PC-mu sendiri. Pustaka, playlist, rating, dan riwayat putar tetap ada di sana, kecuali kamu menghubungkan HP (lihat [Remote HP](#remote-hp)). Sonarix hanya memakai internet untuk ini:
 
 | Layanan | Untuk apa | Yang dikirim |
 |---|---|---|
@@ -101,6 +101,17 @@ Sonarix memutar file di PC-mu sendiri. Pustaka, playlist, rating, dan riwayat pu
 | Last.fm | Mencatat lagu yang diputar, mati sejak awal | Judul, artis, dan waktu putar |
 
 Seperti semua koneksi internet, layanan itu bisa melihat alamat IP-mu. Pencarian lirik bisa dimatikan di **Pengaturan**.
+
+### Remote HP
+
+Mulai versi 2.0.4, Sonarix bisa dikendalikan dari HP. Fitur ini mati sejak awal. Setelah kamu menyalakan **Remote HP** di **Pengaturan** dan memindai kode QR-nya, PC mengirim ini langsung ke HP lewat jaringan rumah, tidak lewat internet:
+
+- Lagu yang sedang diputar, cover-nya, dan setelan pemutar
+- Daftar lagu (judul, artis, album, durasi, nama file, dan ukuran file), cover, playlist, dan rating bintang
+
+File lagu dan riwayat putar tidak dikirim. Hanya HP yang sudah kamu hubungkan yang menerima data ini, dan HP itu bisa dihapus kapan saja di **Pengaturan**. Kalau penyamaan dinyalakan di HP, perubahan bintang dan playlist berlaku dua arah.
+
+Datanya tidak dienkripsi, jadi pakai remote hanya di jaringan yang kamu percaya. Selama remote menyala, perangkat lain di jaringan yang sama bisa melihat nama PC-mu.
 
 Tanpa telemetri. Tanpa akun. Tanpa langganan.
 
