@@ -19,6 +19,9 @@ interface SavedPosition {
   savedAt:  number;
 }
 
+/** Dipanggil tepat sebelum lagu dilanjutkan dari posisi lama, yang bukan berarti baru didengarkan. */
+type OnResume = (time: number, duration: number) => void;
+
 /** Posisi dari sesi sebelumnya. Hanya untuk pemutaran pertama sejak aplikasi dibuka. */
 let pendingSeek: SavedPosition | null = null;
 
@@ -33,7 +36,7 @@ export function savePlaybackPosition(song: Song, time: number): void {
     const data: SavedPosition = {
       songId:   song.id,
       songPath: song.path,
-      time:     Math.floor(time),
+      time,
       savedAt:  Date.now(),
     };
     localStorage.setItem(LS_KEY, JSON.stringify(data));
@@ -68,11 +71,12 @@ function saveNowFromEngine(): void {
 }
 
 /** Berhenti menunggu kalau lagunya sudah diganti. */
-function seekWhenReady(saved: SavedPosition, maxAttempts = 20): Promise<void> {
+function seekWhenReady(saved: SavedPosition, onResume?: OnResume, maxAttempts = 20): Promise<void> {
   return new Promise((resolve) => {
     const trySeek = () => {
       if (!isCurrent(saved)) { resolve(); return true; }
       if (audioEngine.duration > 0) {
+        onResume?.(saved.time, audioEngine.duration);
         audioEngine.seek(Math.min(saved.time, audioEngine.duration - 1));
         resolve();
         return true;
@@ -94,11 +98,11 @@ function seekWhenReady(saved: SavedPosition, maxAttempts = 20): Promise<void> {
 }
 
 /** Dipanggil setiap lagu mulai diputar. Lagu apa pun yang diputar menghanguskan posisi tersimpan. */
-export function applyPendingSeek(song: Song): void {
+export function applyPendingSeek(song: Song, onResume?: OnResume): void {
   const saved = pendingSeek;
   pendingSeek = null;
   if (saved && (saved.songId === song.id || saved.songPath === song.path)) {
-    setTimeout(() => { seekWhenReady(saved); }, 400);
+    setTimeout(() => { seekWhenReady(saved, onResume); }, 400);
   }
 }
 
@@ -107,6 +111,7 @@ export async function restorePlaybackSession(
   setCurrentTime: (t: number) => void,
   setDuration: (d: number) => void,
   setProgress: (p: number) => void,
+  onResume?: OnResume,
 ): Promise<void> {
   const { currentSong, setIsPlaying } = usePlayerStore.getState();
   if (!currentSong?.path) return;
@@ -125,7 +130,7 @@ export async function restorePlaybackSession(
     if (pendingSeek) {
       const target = pendingSeek;
       pendingSeek = null;
-      await seekWhenReady(target);
+      await seekWhenReady(target, onResume);
       const t = audioEngine.currentTime;
       const d = audioEngine.duration;
       setCurrentTime(t);

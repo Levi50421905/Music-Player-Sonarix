@@ -10,6 +10,7 @@
 ### Pemutar
 - **Waveform** — Bentuknya sekarang mengikuti lagu yang sebenarnya
 - **Lanjut dari posisi terakhir** — Posisi yang tersimpan hanya dipakai saat aplikasi baru dibuka, tidak lagi terbawa ke lagu yang diputar belakangan
+- **Hitungan putar** — Lagu terakhir tidak lagi dihitung diputar setiap kali Sonarix dibuka
 - **Volume 1%** — Tidak lagi terdengar sekeras 100%. Sleep timer juga meredup tanpa mengubah volume pilihanmu
 
 ### Jendela

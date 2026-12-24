@@ -17,14 +17,17 @@ async function openApp() {
   const { usePlayerStore } = await import("../store");
   const persist = await import("../hooks/usePlaybackPersist");
   usePlayerStore.setState({ currentSong: lagu(1) });
-  const restore = () => persist.restorePlaybackSession(() => {}, () => {}, () => {});
+  /** Posisi yang dilanjutkan, dan apakah lagunya sudah digeser saat dikabarkan. */
+  const resumed: { time: number; duration: number; seeks: number }[] = [];
+  const onResume = (time: number, duration: number) => { resumed.push({ time, duration, seeks: engine.seek.mock.calls.length }); };
+  const restore = () => persist.restorePlaybackSession(() => {}, () => {}, () => {}, onResume);
   const mountHook = () => renderHook(() => persist.usePlaybackPersist());
   const play = async (id: number) => {
     usePlayerStore.setState({ currentSong: lagu(id) });
-    persist.applyPendingSeek(lagu(id));
+    persist.applyPendingSeek(lagu(id), onResume);
     await vi.advanceTimersByTimeAsync(7000);
   };
-  return { restore, mountHook, play, setSong: (id: number) => usePlayerStore.setState({ currentSong: lagu(id) }) };
+  return { restore, mountHook, play, resumed, save: persist.savePlaybackPosition, setSong: (id: number) => usePlayerStore.setState({ currentSong: lagu(id) }) };
 }
 
 describe("posisi lagu terakhir", () => {
@@ -76,5 +79,28 @@ describe("posisi lagu terakhir", () => {
     ready(true);
     await restoring;
     expect(engine.seek).not.toHaveBeenCalled();
+  });
+
+  // Lompatan ke posisi lama bukan mendengarkan, jadi hitungan putar harus tahu sebelum lagunya digeser.
+  it("dikabarkan sebelum digeser saat aplikasi dibuka", async () => {
+    const app = await openApp();
+    await app.restore();
+    expect(app.resumed).toEqual([{ time: 90, duration: 200, seeks: 0 }]);
+  });
+
+  it("dikabarkan juga kalau baru dilanjutkan lewat tombol putar", async () => {
+    engine.prepare.mockResolvedValue(false);
+    const app = await openApp();
+    await app.restore();
+    expect(app.resumed).toEqual([]);
+    await app.play(1);
+    expect(app.resumed).toEqual([{ time: 90, duration: 200, seeks: 0 }]);
+  });
+
+  it("disimpan tanpa dibulatkan, supaya tidak mundur ke sebelum titik hitungannya", async () => {
+    const app = await openApp();
+    app.save(lagu(1), 100.7);
+    await app.restore();
+    expect(app.resumed[0].time).toBe(100.7);
   });
 });
