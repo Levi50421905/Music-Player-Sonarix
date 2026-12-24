@@ -1272,6 +1272,13 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   .set-row .set-control { margin-top: 12px; }
 }
 
+/* Remote HP */
+.remote-note, .remote-alert { font-size: 12.5px; line-height: 1.5; margin: 12px 2px 0; max-width: 68ch; color: var(--text-muted); }
+.remote-alert { color: #f87171; }
+.set-row.remote-pair { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 20px 24px; padding: 20px 0; }
+.remote-pair .set-row-text { flex: 1 1 200px; }
+.remote-qr { width: 220px; height: 220px; border-radius: 8px; background: #fff; }
+
 /* ── Menu (klik kanan & dropdown) ── */
 @keyframes menu-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
 .menu, .ctx-menu {

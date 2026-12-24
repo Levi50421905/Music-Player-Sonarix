@@ -168,13 +168,10 @@ export default function NowPlayingFullscreen({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.stopPropagation(); onClose(); }
-      if (e.key === " ") { e.preventDefault(); onPlayPause(); }
-      if (e.key === "ArrowRight" && !e.ctrlKey) { e.preventDefault(); onNext(); }
-      if (e.key === "ArrowLeft" && !e.ctrlKey) { e.preventDefault(); onPrev(); }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, onClose, onPlayPause, onNext, onPrev]);
+  }, [open, onClose]);
 
   const handleVolume = useCallback((v: number) => {
     if (v > 0) lastVolume.current = v;

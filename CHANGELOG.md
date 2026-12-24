@@ -1,5 +1,24 @@
 # Changelog
 
+## v2.0.4 — 2026-12-23
+
+### Remote HP
+- **Kendalikan dari HP** — Sonarix di Android bisa memutar, menjeda, mengganti lagu, dan mengatur volume, acak, ulangi, equalizer, serta sleep timer di PC lewat Wi-Fi yang sama. Dinyalakan di Pengaturan, lalu pindai kode QR-nya dari HP
+- **Pilih lagu dari HP** — Album, lagu, artis, dan playlist di PC bisa dibuka, dicari, dan diputar dari HP, atau dimasukkan ke antrean
+- **Bintang dan playlist yang sama** — Kalau dinyalakan di HP, perubahan di satu sisi ikut muncul di sisi lain. Penggabungan pertama tidak menghapus apa pun, dan pustaka PC disalin dulu sebelum ada yang berubah. Playlist yang dihapus di satu sisi selalu ditanyakan dulu
+
+### Pemutar
+- **Waveform** — Bentuknya sekarang mengikuti lagu yang sebenarnya
+- **Lanjut dari posisi terakhir** — Posisi yang tersimpan hanya dipakai saat aplikasi baru dibuka, tidak lagi terbawa ke lagu yang diputar belakangan
+- **Hitungan putar** — Lagu terakhir tidak lagi dihitung diputar setiap kali Sonarix dibuka
+- **Spasi di layar penuh** — Sekali tekan terbaca dua kali, jadi lagunya hanya tersendat. Sekarang spasi dan panah bekerja sama persis dengan di halaman lain
+- **Volume 1%** — Tidak lagi terdengar sekeras 100%. Sleep timer juga meredup tanpa mengubah volume pilihanmu
+
+### Jendela
+- **Kotak putih saat dibuka** — Tidak muncul lagi
+
+---
+
 ## v2.0.3 — 2026-12-20
 
 ### Jendela

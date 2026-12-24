@@ -32,7 +32,10 @@ import { hydrateBookmarks } from "./lib/bookmarks";
 
 // ── [NEW] Import 3 hal baru ──────────────────────────────────────────────────
 import { usePlaybackPersist, applyPendingSeek, restorePlaybackSession } from "./hooks/usePlaybackPersist";
+import { countsAsPlayed } from "./lib/playCount";
 import { useSettingsInit } from "./hooks/useSettingsInit";   // ← [NEW]
+import { useRemoteBridge } from "./hooks/useRemoteBridge";
+import { useRemoteLibrary } from "./hooks/useRemoteLibrary";
 import { useFolderWatch } from "./lib/useFolderWatch";        // ← [NEW] sudah ada, tinggal import
 import { useLang } from "./lib/i18n";                         // ← [NEW] untuk label tab
 
@@ -405,7 +408,7 @@ useEffect(() => {
           }, { timeout: 8000 });
         }
         usePlayerStore.getState()._rebuildUnified();
-        await restorePlaybackSession(setCurrentTime, setDuration, setProgress);
+        await restorePlaybackSession(setCurrentTime, setDuration, setProgress, skipCounted);
         const qLen = usePlayerStore.getState().unifiedQueue?.length ?? 0;
         if (!queueRestoredRef.current && qLen > 0) {
           queueRestoredRef.current = true;
@@ -432,6 +435,10 @@ useEffect(() => {
 
   const playCountedRef = useRef<boolean>(false);
   const maybeRecordPlayRef = useRef<(song: Song) => void>(() => {});
+  // Lagu yang dilanjutkan dari lewat titik hitungnya sudah dihitung sebelum Sonarix ditutup.
+  const skipCounted = useCallback((time: number, duration: number) => {
+    if (countsAsPlayed(time, duration)) playCountedRef.current = true;
+  }, []);
   // [FIX] Debounce error handling — cegah handleNext() dipanggil berkali-kali
   const lastErrorTimeRef = useRef<number>(0);
   const errorSkipCountRef = useRef<number>(0);
@@ -451,8 +458,6 @@ useEffect(() => {
       if (audioEngine.duration > 0) {
         setProgress((t / audioEngine.duration) * 100);
         if (!playCountedRef.current && audioEngine.duration > 0) {
-          const { playCountThreshold } = useSettingsStore.getState() as any;
-          const threshold = (playCountThreshold ?? 50) / 100;
           if (t / audioEngine.duration >= 0.5) {
             const { currentSong: cs } = usePlayerStore.getState();
             if (cs) {
@@ -460,7 +465,7 @@ useEffect(() => {
               useLibraryStore.getState().refreshNewBadges();
             }
           }
-          if (t / audioEngine.duration >= threshold) {
+          if (countsAsPlayed(t, audioEngine.duration)) {
             const { currentSong: cs } = usePlayerStore.getState();
             if (cs) maybeRecordPlayRef.current(cs);
           }
@@ -554,7 +559,7 @@ useEffect(() => {
     playCountedRef.current = false;
     try {
       await audioEngine.play(song.path);
-      applyPendingSeek(song);
+      applyPendingSeek(song, skipCounted);
       // Siapkan lagu sebelum & sesudahnya supaya next/prev langsung bunyi.
       const st = usePlayerStore.getState();
       prefetchTracks([
@@ -582,18 +587,12 @@ useEffect(() => {
     for (const s of songs) if (s.format?.toUpperCase() === "ALAC") markNeedsDecode(s.path);
   }, [songs]);
 
-  usePlaybackPersist({
-    isLibraryReady: !isLoading && songs.length > 0,
-  });
+  usePlaybackPersist();
 
   const maybeRecordPlay = useCallback(async (song: Song) => {
     if (playCountedRef.current) return;
-    const { playCountThreshold } = useSettingsStore.getState() as any;
-    const threshold = (playCountThreshold ?? 50) / 100;
     const engineDur = audioEngine.duration > 0 ? audioEngine.duration : (song.duration ?? 0);
-    if (engineDur <= 0) return;
-    const progress = audioEngine.currentTime / engineDur;
-    if (progress < threshold) return;
+    if (!countsAsPlayed(audioEngine.currentTime, engineDur)) return;
 
     playCountedRef.current = true;
     try {
@@ -822,6 +821,11 @@ useEffect(() => {
     isInitialized.current = true;
   }, []);
 
+  useRemoteBridge({
+    playPause: handlePlayPause, next: () => handleNext("user"), prev: handlePrev, playList,
+    startSleep, clearSleep, pauseAfterSong: startPauseAfterSong, sleepTimer, playbackSpeed,
+  });
+  useRemoteLibrary();
   useMiniPlayerCommands({ onPlayPause: handlePlayPause, onNext: () => handleNext("user"), onPrev: handlePrev });
 
 useEffect(() => {

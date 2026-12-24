@@ -23,6 +23,7 @@
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { invoke }         from "@tauri-apps/api/core";
+import { percentToGain } from "./volume";
 
 export type RepeatMode   = "off" | "one" | "all";
 export type PreloadState = "loading" | "ready" | null;
@@ -95,15 +96,6 @@ function probeNative(filePath: string): void {
   el.src = toAssetUrl(filePath);
 }
 
-/** URL untuk membaca data audio (waveform): file asli kalau bisa diputar
- *  langsung, kalau tidak hasil decode yang sudah ada di cache. */
-export async function getWaveformSourceUrl(filePath: string): Promise<string | null> {
-  if (!NEEDS_DECODE.has(getExt(filePath)) || canTryNative(filePath)) return toAssetUrl(filePath);
-  try {
-    const cached: string = await invoke("get_cache_path", { sourcePath: filePath });
-    return cached ? toAssetUrl(cached) : null;
-  } catch { return null; }
-}
 const CACHE_MAX_BYTES     = 1_073_741_824; // 1 GB
 const MAX_BG_DECODE       = 2;
 const VOLUME_RAMP_S       = 0.06;
@@ -367,6 +359,9 @@ export class AudioEngine {
   private preloadEl:   HTMLAudioElement | null = null;
   private preloadPath: string | null = null;
 
+  private _baseVolume    = 0.8;
+  private _fade          = 1;
+  /** Volume dasar dikali peredupan sleep timer. */
   private _volume        = 0.8;
   private _eqGains       = new Array<number>(10).fill(0);
   private _playToken     = 0;
@@ -1204,10 +1199,22 @@ export class AudioEngine {
     return { eligible: true };
   }
 
-  setVolume(v: number): void {
-  // support 0–100 dan 0–1
-  const normalized = v > 1 ? v / 100 : v;
-  this._volume = Math.max(0, Math.min(1, normalized));
+  /** @param percent 0–100 */
+  setVolume(percent: number): void {
+    this._baseVolume = percentToGain(percent);
+    this._applyVolume();
+  }
+
+  /** Peredupan sleep timer, 0–1. Tidak mengubah volume pilihan pengguna. */
+  setFade(factor: number): void {
+    const next = Math.max(0, Math.min(1, factor));
+    if (next === this._fade) return;
+    this._fade = next;
+    this._applyVolume();
+  }
+
+  private _applyVolume(): void {
+  this._volume = this._baseVolume * this._fade;
 
   if (!this.ctx) {
     if (this.elA) this.elA.volume = this._volume;

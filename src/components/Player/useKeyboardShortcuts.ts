@@ -42,7 +42,9 @@ export function useKeyboardShortcuts(handlers: Handlers) {
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      // Geseran (volume, equalizer) memakai panah untuk dirinya sendiri, tetapi tidak memakai spasi.
+      const slider = tag === "INPUT" && (e.target as HTMLInputElement).type === "range";
+      if ((tag === "INPUT" && !(slider && e.code === "Space")) || tag === "TEXTAREA" || tag === "SELECT") return;
 
       const ctrl = e.ctrlKey || e.metaKey;
       const custom = useSettingsStore.getState().customKeybinds ?? {};
@@ -66,7 +68,7 @@ export function useKeyboardShortcuts(handlers: Handlers) {
       switch (e.code) {
         case "Space":
           e.preventDefault();
-          handlers.onPlayPause();
+          if (!e.repeat) handlers.onPlayPause();
           break;
 
         case "ArrowRight":

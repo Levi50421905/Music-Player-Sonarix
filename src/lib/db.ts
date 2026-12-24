@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { mkdir, copyFile, stat } from "@tauri-apps/plugin-fs";
 import { persistCoverArt, resolveCoverArtUrl } from "./coverArt";
 import { createPlayEvent, enrichPlayRecord } from "./parsePlayedAt";
+import { libraryChanged } from "./libraryChanges";
 
 let _db: Database | null = null;
 let _dbPath: string | null = null;
@@ -343,6 +344,18 @@ export async function setRating(db: Database, songId: number, stars: number) {
       [songId, stars]
     );
   }
+  libraryChanged();
+}
+
+/** Banyak bintang sekaligus dari HP: [nomor lagu, bintang], 0 melepasnya. Lagu yang tidak ada dilewati. */
+export async function setRatings(db: Database, pairs: [number, number][]) {
+  const rows = "SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS stars FROM json_each($1)";
+  await db.execute(
+    `INSERT INTO ratings (song_id, stars) SELECT s.id, r.stars FROM (${rows}) r JOIN songs s ON s.id = r.id WHERE r.stars > 0
+     ON CONFLICT(song_id) DO UPDATE SET stars = excluded.stars`,
+    [JSON.stringify(pairs)],
+  );
+  await db.execute(`DELETE FROM ratings WHERE song_id IN (SELECT id FROM (${rows}) WHERE stars = 0)`, [JSON.stringify(pairs)]);
 }
 
 export async function toggleLoved(db: Database, songId: number): Promise<number> {
@@ -381,15 +394,18 @@ export async function getPlayHistory(db: Database, limit = 500) {
 
 export async function createPlaylist(db: Database, name: string): Promise<number> {
   const result = await db.execute(`INSERT INTO playlists (name) VALUES ($1)`, [name]);
+  libraryChanged();
   return result.lastInsertId as number;
 }
 
 export async function renamePlaylist(db: Database, playlistId: number, name: string) {
   await db.execute(`UPDATE playlists SET name = $1 WHERE id = $2`, [name, playlistId]);
+  libraryChanged();
 }
 
 export async function deletePlaylist(db: Database, playlistId: number) {
   await db.execute(`DELETE FROM playlists WHERE id = $1`, [playlistId]);
+  libraryChanged();
 }
 
 export interface PlaylistRow {
@@ -433,6 +449,7 @@ export async function addToPlaylist(db: Database, playlistId: number, songId: nu
     `INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id, position) VALUES ($1,$2,$3)`,
     [playlistId, songId, pos]
   );
+  libraryChanged();
 }
 
 export async function removeFromPlaylist(db: Database, playlistId: number, songId: number) {
@@ -440,6 +457,19 @@ export async function removeFromPlaylist(db: Database, playlistId: number, songI
     `DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id = $2`,
     [playlistId, songId]
   );
+  libraryChanged();
+}
+
+/** Mengganti seluruh isi playlist menurut urutan [songIds]. Kalau terputus di tengah, isinya kelebihan, bukan kurang. */
+export async function setPlaylistSongs(db: Database, playlistId: number, songIds: number[]) {
+  const ids = JSON.stringify(songIds);
+  await db.execute(
+    `INSERT INTO playlist_songs (playlist_id, song_id, position)
+     SELECT p.id, s.id, j.key + 1 FROM json_each($2) j JOIN songs s ON s.id = j.value JOIN playlists p ON p.id = $1 WHERE true
+     ON CONFLICT(playlist_id, song_id) DO UPDATE SET position = excluded.position`,
+    [playlistId, ids],
+  );
+  await db.execute(`DELETE FROM playlist_songs WHERE playlist_id = $1 AND song_id NOT IN (SELECT value FROM json_each($2))`, [playlistId, ids]);
 }
 
 export async function getPlaylistSongs(db: Database, playlistId: number): Promise<Song[]> {
@@ -473,6 +503,7 @@ export async function reorderPlaylistSongs(
       [i + 1, playlistId, songIds[i]]
     );
   }
+  libraryChanged();
 }
 
 export async function getSetting(db: Database, key: string): Promise<string | null> {

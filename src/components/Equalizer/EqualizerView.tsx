@@ -8,22 +8,10 @@
  *   [FIX] Frequency label: 9px → 11px
  */
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { audioEngine, EQ_FREQUENCIES } from "../../lib/audioEngine";
+import { EQ_PRESETS } from "../../lib/eqPresets";
 import { useSettingsStore } from "../../store";
-
-const EQ_PRESETS: Record<string, number[]> = {
-  "Flat":         [ 0,  0,  0,  0,  0,  0,  0,  0,  0,  0],
-  "Bass Boost":   [ 7,  6,  4,  2,  0,  0,  0,  0,  0,  0],
-  "Treble Boost": [ 0,  0,  0,  0,  0,  1,  2,  4,  6,  7],
-  "Vocal":        [-2, -2,  0,  2,  4,  4,  3,  2,  1,  0],
-  "Rock":         [ 5,  4,  2,  0, -1, -1,  0,  2,  4,  5],
-  "Electronic":   [ 5,  4,  1,  0, -2, -1,  1,  3,  4,  5],
-  "Jazz":         [ 3,  2,  1,  2,  0, -1, -1,  0,  2,  3],
-  "Classical":    [ 4,  3,  2,  1,  0,  0, -1, -1,  2,  3],
-  "Pop":          [-1,  0,  2,  3,  3,  2,  0, -1, -1, -1],
-  "Hip-Hop":      [ 5,  4,  2,  3,  0, -1,  0,  1,  2,  3],
-};
 
 const BAND_LABELS = ["32", "64", "125", "250", "500", "1K", "2K", "4K", "8K", "16K"];
 /** Label yang dibaca manusia: "125 Hz", "2 kHz". */
@@ -41,6 +29,8 @@ const PRESET_LABEL: Record<string, string> = {
 export default function EqualizerView() {
   const { eqGains, eqPreset, setEqGains, setEqPreset } = useSettingsStore();
   const [gains, setGains] = useState<number[]>(eqGains);
+  // Preset bisa diganti dari HP saat halaman ini terbuka.
+  useEffect(() => { setGains(eqGains); }, [eqGains]);
 
   const applyPreset = useCallback((name: string) => {
     const preset = EQ_PRESETS[name];

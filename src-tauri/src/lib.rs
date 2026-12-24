@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
 use tauri::{Manager, Emitter, WindowEvent};
 use tauri::menu::{Menu, MenuItem};
+use tauri::webview::PageLoadEvent;
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tokio::sync::Semaphore;
 use tokio::sync::OnceCell;
@@ -43,6 +44,9 @@ fn force_exit_soon() {
         std::process::exit(0);
     });
 }
+
+mod remote;
+mod waveform;
 
 /// Menangkap WM_CLOSE sebelum antrian event Tauri, karena antrian itu bisa tertahan
 /// walaupun jendelanya masih merespons.
@@ -125,6 +129,20 @@ fn is_audio_file(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Jendela utama dibuat tersembunyi dan baru tampil setelah splash dimuat, supaya tidak
+/// ada kotak putih saat dibuka. Hanya sekali: muat ulang halaman tidak boleh
+/// memunculkan jendela yang sedang disembunyikan ke tray.
+fn show_main_first_time(app: &tauri::AppHandle) {
+    static SHOWN: AtomicBool = AtomicBool::new(false);
+    if SHOWN.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -141,7 +159,19 @@ pub fn run() {
             tauri_plugin_sql::Builder::default()
                 .build(),
         )
+        .on_page_load(|webview, load| {
+            if webview.label() == "main" && load.event() == PageLoadEvent::Finished {
+                show_main_first_time(webview.app_handle());
+            }
+        })
         .setup(|app| {
+            // Kalau halamannya gagal dimuat, jendela tetap harus muncul.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                show_main_first_time(&handle);
+            });
+
             let show_i = MenuItem::with_id(app, "tray_show", "Show Sonarix", true, None::<&str>)?;
             let quit_i = MenuItem::with_id(app, "tray_quit", "Quit", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
@@ -208,6 +238,7 @@ pub fn run() {
                 });
             }
 
+            remote::commands::setup(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -231,6 +262,14 @@ pub fn run() {
             unblock_file,       // Windows Zone.Identifier
             write_audio_metadata,
             read_embedded_lyrics,
+            waveform::waveform_peaks,
+            remote::commands::remote_status,
+            remote::commands::remote_set_enabled,
+            remote::commands::remote_set_name,
+            remote::commands::remote_new_code,
+            remote::commands::remote_remove_device,
+            remote::commands::remote_publish,
+            remote::commands::remote_reply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
